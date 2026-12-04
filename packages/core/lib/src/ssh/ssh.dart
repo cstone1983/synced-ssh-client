@@ -785,12 +785,15 @@ class SessionManager {
       List<ForwardSpec> forwards = const [],
       String? startupCommand,
       String encoding = 'utf8',
-      bool autoReconnect = false}) {
+      bool autoReconnect = false,
+      bool connect = true}) {
     final s = TerminalSession._(this, 's${_next++}', spec.label, hostId, spec,
         forwards, startupCommand, encoding, autoReconnect);
     sessions.add(s);
     _changed();
-    unawaited(s.connect());
+    // connect: false only builds the session; the store screenshots use it
+    // to show a terminal without a real server.
+    if (connect) unawaited(s.connect());
     return s;
   }
 
