@@ -40,13 +40,14 @@ class _Client implements SyncApi {
   }
 
   @override
-  Future<PullResult> pull(int since, {int limit = 200}) async {
+  Future<PullResult> pull(String cursor, {int limit = 200}) async {
     _check();
+    final since = int.tryParse(cursor) ?? 0;
     final all = s.records.values.where((r) => r.seq > since).toList()
       ..sort((a, b) => a.seq.compareTo(b.seq));
     final page = all.take(limit).toList();
     return PullResult(
-        page, page.isEmpty ? since : page.last.seq, all.length > page.length);
+        page, '${page.isEmpty ? since : page.last.seq}', all.length > page.length);
   }
 
   @override

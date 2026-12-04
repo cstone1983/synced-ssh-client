@@ -117,20 +117,20 @@ void main() {
     final next = await api.rotateToken();
     expect(next, pending, reason: 'a second fresh token would lock the device out');
     expect(server.tokenHash, HttpSyncApi.tokenHash(next));
-    expect(await api.pull(0), isA<PullResult>());
+    expect(await api.pull('0'), isA<PullResult>());
   });
 
   test('rotation that never reached the server keeps the old token working', () async {
     final server = TokenServer('old');
     final api = HttpSyncApi('https://sync.test', 'old',
         client: server.client, pendingToken: 'never-sent');
-    expect(await api.pull(0), isA<PullResult>());
+    expect(await api.pull('0'), isA<PullResult>());
     expect(api.token, 'old');
 
     // Both refused: the original error comes through.
     server.tokenHash = HttpSyncApi.tokenHash('someone-else');
     await expectLater(
-        api.pull(0),
+        api.pull('0'),
         throwsA(isA<ApiException>()
             .having((e) => e.code, 'code', 'unauthorized')));
     expect(api.token, 'old');

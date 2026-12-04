@@ -253,7 +253,7 @@ class SyncEngine {
   }
 
   Future<int> _pull() async {
-    var cursor = int.tryParse(store.kvGet('sync_cursor') ?? '') ?? 0;
+    var cursor = store.kvGet('sync_cursor') ?? '';
     var unreadable = 0;
     while (true) {
       final r = await api.pull(cursor);
@@ -261,7 +261,7 @@ class SyncEngine {
         if (!_mergeChange(c)) unreadable++;
       }
       cursor = r.cursor;
-      store.kvSet('sync_cursor', '$cursor');
+      store.kvSet('sync_cursor', cursor);
       if (!r.hasMore) return unreadable;
     }
   }
