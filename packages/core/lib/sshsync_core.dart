@@ -13,3 +13,4 @@ export 'src/ssh/ssh.dart';
 export 'src/keys/keys.dart';
 export 'src/import/hosts_import.dart';
 export 'src/pro/pro.dart';
+export 'src/terminal/paste.dart';

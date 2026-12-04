@@ -26,6 +26,10 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] Font zoom: pinch (Android), Ctrl+wheel and Ctrl+plus/minus (Windows).
 - [ ] Two sessions as tabs; switch screens and come back: scrollback intact.
 - [ ] Android: extra-keys row. Ctrl then `c` interrupts; Esc, Tab, arrows, Home/End, PgUp/PgDn work; Ctrl/Alt highlight while armed.
+- [ ] Android: Paste is the first key; ^C interrupts; the arrows stay at the right end while the rest scrolls. Holding an arrow or PgUp/PgDn repeats it. Alt then ← in bash moves back a word.
+- [ ] Paste two or more lines: a dialog asks first (Paste / As one line / Cancel). One line ending in a newline pastes without running.
+- [ ] Long-press the terminal and let go: a menu offers Paste, Copy, Select all, and Open link when pressing on a link.
+- [ ] Type `exit`: the session ends and does not reconnect. Lock and unlock: the app opens on the session you were in.
 - [ ] Android: hardware keyboard types correctly, including Ctrl combinations.
 - [ ] Windows: Ctrl+Tab / Ctrl+Shift+Tab switch tabs, Ctrl+Shift+W closes, Ctrl+Shift+T focuses quick connect, split view shows two sessions.
 - [ ] Windows: type quickly and with AltGr characters (`@`, `{`, `|` on non-US layouts): no doubled or missing characters.
