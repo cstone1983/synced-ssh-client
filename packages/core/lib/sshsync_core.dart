@@ -12,3 +12,4 @@ export 'src/vault/vault.dart';
 export 'src/ssh/ssh.dart';
 export 'src/keys/keys.dart';
 export 'src/import/hosts_import.dart';
+export 'src/pro/pro.dart';

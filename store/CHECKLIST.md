@@ -80,8 +80,10 @@ link). Twelve must stay opted in for 14 days in a row.
   builds, and a Desktop client for Windows. That SHA-1 only exists after
   the first upload, which is why this waits.
 - **Products** (after a build with billing is uploaded; I'll tell you):
-  Monetize > Subscriptions: `sshsync_pro` with base plans `monthly` and
-  `yearly`; Monetize > In-app products: `sshsync_pro_lifetime`.
+  Monetize > Subscriptions: `sshsync_pro` with base plans `monthly`
+  ($2.99, auto-renewing) and `yearly` ($19.99, auto-renewing); Monetize >
+  In-app products: `sshsync_pro_lifetime` ($29.99). Details in
+  `store/billing.md`.
 - On your own phone, the Play build and the sideloaded Stone Apps build
   share the package id but not the signing key, so one has to be
   uninstalled before the other installs. Export a backup or sync first.

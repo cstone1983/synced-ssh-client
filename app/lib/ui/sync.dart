@@ -10,6 +10,7 @@ import '../theme.dart';
 import 'dialogs.dart';
 import 'hosts.dart';
 import 'onboarding.dart';
+import 'pro.dart';
 
 const _typeNames = {
   'host': 'Host',
@@ -60,7 +61,10 @@ class _SyncScreenState extends State<SyncScreen> {
               padding: const EdgeInsets.fromLTRB(4, 22, 4, 8),
               child: Text(s.toUpperCase(), style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant, letterSpacing: 0.8)));
 
-          final (IconData icon, Color color, String title) = !sync.configured
+          final locked = !sync.allowed;
+          final (IconData icon, Color color, String title) = locked
+              ? (Icons.workspace_premium_outlined, scheme.secondary, sync.configured ? 'Sync is paused' : 'Sync is part of SSH Sync Pro')
+              : !sync.configured
               ? (Icons.cloud_off, scheme.onSurfaceVariant, 'Sync is off')
               : switch (st?.phase) {
                   SyncPhase.syncing => (Icons.sync, scheme.secondary, 'Syncing…'),
@@ -72,7 +76,7 @@ class _SyncScreenState extends State<SyncScreen> {
 
           return Scaffold(
             appBar: AppBar(title: const Text('Sync'), actions: [
-              if (sync.configured)
+              if (sync.configured && !locked)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: FilledButton.tonalIcon(
@@ -102,7 +106,13 @@ class _SyncScreenState extends State<SyncScreen> {
                             Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
                           ]),
                           const SizedBox(height: 10),
-                          if (!sync.configured)
+                          if (locked)
+                            Text(sync.configured
+                                ? 'SSH Sync Pro is no longer active for this Google account, so this device has stopped syncing. '
+                                    'Everything stays on this device, and sync picks up where it left off when Pro is back.'
+                                : 'Keep your phone, tablet and PC in step through a server you run. '
+                                    'Everything is encrypted on the device first; the server only ever stores ciphertext.')
+                          else if (!sync.configured)
                             const Text('Everything works without it. Connect a server you run to keep your devices in step. '
                                 'The server only ever stores encrypted data.')
                           else ...[
@@ -141,7 +151,14 @@ class _SyncScreenState extends State<SyncScreen> {
                           ],
                           const SizedBox(height: 14),
                           Wrap(spacing: 8, runSpacing: 8, children: [
-                            if (!sync.configured)
+                            if (locked)
+                              FilledButton.icon(
+                                icon: const Icon(Icons.workspace_premium_outlined),
+                                label: const Text('See Pro'),
+                                onPressed: () => Navigator.push(
+                                    context, MaterialPageRoute<void>(builder: (_) => const ProScreen(reason: ProFeature.sync))),
+                              ),
+                            if (!sync.configured && !locked)
                               FilledButton.icon(
                                 icon: const Icon(Icons.link),
                                 label: const Text('Connect to server'),
@@ -150,8 +167,8 @@ class _SyncScreenState extends State<SyncScreen> {
                                   _loadDevices();
                                 },
                               )
-                            else ...[
-                              if (st?.phase != SyncPhase.revoked)
+                            else if (sync.configured) ...[
+                              if (!locked && st?.phase != SyncPhase.revoked)
                                 FilledButton.icon(
                                   icon: const Icon(Icons.qr_code_2),
                                   label: const Text('Add device'),

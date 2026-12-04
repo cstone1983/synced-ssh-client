@@ -26,7 +26,7 @@ the form's help text as you go.
 | Sync records to a self-hosted server | End-to-end encrypted on the device (XChaCha20-Poly1305 with a key only the user's devices hold). The server is the user's own. |
 | Device name and platform to a self-hosted server | Sent to a server the user runs, for the user's own device list; never to the developer. |
 | Sync through Google Drive (when it ships) | Records are end-to-end encrypted as above, stored in the user's own Drive app folder. See the note on device names below. |
-| Google Play purchases (when Pro ships) | Payment details go from the user to Google Play directly; the app never accesses them. The app only checks whether Pro is owned, on the device. |
+| Google Play purchases (SSH Sync Pro) | Payment details go from the user to Google Play directly; the app never accesses them. The app only checks whether Pro is owned, on the device. |
 | QR scan for adding a device | Decoded on the device with zxing-cpp; nothing is sent. (ML Kit, which reports usage metrics to Google, was removed for this reason.) |
 | Windows update check | Windows only; not part of the Android app. |
 

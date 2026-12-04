@@ -25,6 +25,8 @@ dependencies:
   win32_registry: ^3.0.3
   url_launcher: ^6.3.0
   pointycastle: ^4.0.0
+  in_app_purchase: ^3.3.1
+  in_app_purchase_android: ^0.5.5
 
 dev_dependencies:
   flutter_test:

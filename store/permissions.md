@@ -14,6 +14,7 @@ Play Console where it asks.
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | Keep SSH sessions you opened connected while you switch apps. See below. |
 | `POST_NOTIFICATIONS` | The ongoing "SSH session active" notification that a foreground service must show, with its "Disconnect all" button. |
 | `WAKE_LOCK` | Keep the CPU awake enough for open sessions to answer keep-alives while the screen is off. |
+| `com.android.vending.BILLING` | Buying SSH Sync Pro through Google Play. Added by Google's billing library; the purchase itself happens in Play's own screen. |
 | `*.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Declared by AndroidX for its own internal broadcast receivers; app-private, no user data. |
 
 Removed on purpose (they come from plugins):

@@ -8,6 +8,7 @@ import '../main.dart';
 import '../services.dart';
 import '../theme.dart';
 import 'dialogs.dart';
+import 'pro.dart';
 
 /// Rough passphrase strength: 0 weak .. 3 strong. Length matters most.
 int passphraseStrength(String p) {
@@ -193,7 +194,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         TextButton(
           onPressed: busy
               ? null
-              : () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const JoinScreen(firstRun: true))),
+              : () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                      // Joining another device's vault is sync, which is Pro in the Play build.
+                      builder: (_) => App.i.sync.allowed ? const JoinScreen(firstRun: true) : const ProScreen(reason: ProFeature.sync))),
           child: const Text('I already have a vault on another device'),
         ),
       ]),

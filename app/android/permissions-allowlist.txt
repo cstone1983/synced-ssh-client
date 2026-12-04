@@ -11,5 +11,7 @@ android.permission.FOREGROUND_SERVICE
 android.permission.FOREGROUND_SERVICE_SPECIAL_USE
 android.permission.POST_NOTIFICATIONS
 android.permission.WAKE_LOCK
+# Google Play Billing, for SSH Sync Pro.
+com.android.vending.BILLING
 # AndroidX declares this app-private permission for its own receivers.
 *.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
