@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_zxing/scanner.dart' as zxing;
 import 'package:sshsync_core/sshsync_core.dart';
 
+import '../drive_auth.dart';
 import '../main.dart';
 import '../services.dart';
 import '../theme.dart';
@@ -198,7 +199,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   context,
                   MaterialPageRoute<void>(
                       // Joining another device's vault is sync, which is Pro in the Play build.
-                      builder: (_) => App.i.sync.allowed ? const JoinScreen(firstRun: true) : const ProScreen(reason: ProFeature.sync))),
+                      builder: (_) => App.i.sync.allowed ? const JoinScreen(firstRun: true, drive: true) : const ProScreen(reason: ProFeature.sync))),
           child: const Text('I already have a vault on another device'),
         ),
       ]),
@@ -305,7 +306,10 @@ class _UnlockScreenState extends State<UnlockScreen> {
 /// downloads one. Otherwise the unlocked local vault is connected.
 class JoinScreen extends StatefulWidget {
   final bool firstRun;
-  const JoinScreen({super.key, required this.firstRun});
+
+  /// Start on Google Drive rather than a server.
+  final bool drive;
+  const JoinScreen({super.key, required this.firstRun, this.drive = false});
   @override
   State<JoinScreen> createState() => _JoinScreenState();
 }
@@ -315,6 +319,7 @@ class _JoinScreenState extends State<JoinScreen> {
   final pass = TextEditingController(), pin = TextEditingController();
   late final name = TextEditingController(text: _defaultName());
   bool insecure = false, busy = false, advanced = false, sending = false;
+  late bool drive = widget.drive && App.i.sync.driveAvailable;
   String? error, sent;
 
   static String _defaultName() {
@@ -326,6 +331,8 @@ class _JoinScreenState extends State<JoinScreen> {
   }
 
   void _applyInvite(Map<String, dynamic> j) => setState(() {
+        drive = j['drive'] == true && App.i.sync.driveAvailable;
+        error = null;
         url.text = '${j['url'] ?? ''}';
         code.text = '${j['code'] ?? ''}';
         sk.text = '${j['sk'] ?? ''}';
@@ -385,7 +392,43 @@ class _JoinScreenState extends State<JoinScreen> {
     }
   }
 
+  Future<void> _goDrive() async {
+    final sync = App.i.sync;
+    if (widget.firstRun && sk.text.trim().isEmpty) {
+      return setState(() => error = 'Enter the sync key from your other device.');
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      if (widget.firstRun) {
+        await sync.joinDrive(sk.text, pass.text, name.text);
+      } else {
+        await sync.connectDrive(name.text, syncKeyText: sk.text.trim().isEmpty ? null : sk.text);
+      }
+      if (mounted) Navigator.pop(context);
+    } on DriveSignInException catch (e) {
+      _fail(e.message);
+    } on CryptoException {
+      _fail('Wrong master passphrase.');
+    } on FormatException catch (e) {
+      _fail(e.message);
+    } on StateError catch (e) {
+      _fail(e.message);
+    } on ApiException catch (e) {
+      _fail(e.message);
+    } on OfflineException {
+      _fail('Could not reach Google Drive. Check the connection and try again.');
+    } catch (_) {
+      _fail('Could not connect to Google Drive.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> _go() async {
+    if (drive) return _goDrive();
     final sync = App.i.sync;
     final problem = sync.checkUrl(url.text, insecure);
     if (problem != null) return setState(() => error = problem);
@@ -431,12 +474,43 @@ class _JoinScreenState extends State<JoinScreen> {
     final http = url.text.trim().toLowerCase().startsWith('http://');
     return Secure(
       child: Scaffold(
-        appBar: AppBar(title: Text(widget.firstRun ? 'Join existing vault' : 'Connect to sync server')),
+        appBar: AppBar(
+            title: Text(widget.firstRun
+                ? 'Join existing vault'
+                : drive
+                    ? 'Sync with Google Drive'
+                    : 'Connect to sync server')),
         body: ListView(padding: const EdgeInsets.all(20), children: [
           Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 480),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (App.i.sync.driveAvailable) ...[
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: true, icon: Icon(Icons.add_to_drive), label: Text('Google Drive')),
+                      ButtonSegment(value: false, icon: Icon(Icons.dns_outlined), label: Text('My server')),
+                    ],
+                    selected: {drive},
+                    onSelectionChanged: busy
+                        ? null
+                        : (v) => setState(() {
+                              drive = v.first;
+                              error = null;
+                            }),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                if (drive) ...[
+                  Text(
+                      widget.firstRun
+                          ? 'Sign in to the same Google account as your other device. You will need the sync key '
+                              '(Sync > Add device on the other device) and your master passphrase.'
+                          : 'You will pick a Google account. SSH Sync can only see its own hidden folder in that Drive, '
+                              'not your files, and it only ever stores encrypted data there.',
+                      style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
+                  const SizedBox(height: 16),
+                ],
                 if (Platform.isAndroid) ...[
                   OutlinedButton.icon(onPressed: busy ? null : _scan, icon: const Icon(Icons.qr_code_scanner), label: const Text('Scan QR from another device')),
                   const SizedBox(height: 8),
@@ -454,36 +528,38 @@ class _JoinScreenState extends State<JoinScreen> {
                   icon: const Icon(Icons.content_paste),
                   label: const Text('Paste enrollment text'),
                 ),
-                const SizedBox(height: 20),
-                TextField(
-                    controller: url,
-                    keyboardType: TextInputType.url,
-                    autocorrect: false,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(labelText: 'Server address', hintText: 'https://sync.example.com')),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: busy || sending || url.text.trim().isEmpty ? null : _requestCode,
-                    icon: sending
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.send),
-                    label: const Text('Send code to Telegram'),
+                if (!drive) ...[
+                  const SizedBox(height: 20),
+                  TextField(
+                      controller: url,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(labelText: 'Server address', hintText: 'https://sync.example.com')),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: busy || sending || url.text.trim().isEmpty ? null : _requestCode,
+                      icon: sending
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.send),
+                      label: const Text('Send code to Telegram'),
+                    ),
                   ),
-                ),
-                if (sent != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(sent!, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.primary)),
-                  ),
-                const SizedBox(height: 4),
-                TextField(
-                    controller: code,
-                    autocorrect: false,
-                    textCapitalization: TextCapitalization.characters,
-                    style: const TextStyle(fontFamily: mono),
-                    decoration: const InputDecoration(labelText: 'One-time enrollment code', hintText: 'XXXXX-XXXXX')),
+                  if (sent != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(sent!, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.primary)),
+                    ),
+                  const SizedBox(height: 4),
+                  TextField(
+                      controller: code,
+                      autocorrect: false,
+                      textCapitalization: TextCapitalization.characters,
+                      style: const TextStyle(fontFamily: mono),
+                      decoration: const InputDecoration(labelText: 'One-time enrollment code', hintText: 'XXXXX-XXXXX')),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                     controller: sk,
@@ -492,18 +568,22 @@ class _JoinScreenState extends State<JoinScreen> {
                     minLines: 1,
                     style: const TextStyle(fontFamily: mono, fontSize: 13),
                     decoration: InputDecoration(
-                        labelText: widget.firstRun ? 'Sync key' : 'Sync key (only if the server already has a vault)',
+                        labelText: widget.firstRun
+                            ? 'Sync key'
+                            : drive
+                                ? 'Sync key (only if another device already syncs with this Drive)'
+                                : 'Sync key (only if the server already has a vault)',
                         helperText: '52 characters, shown under Sync → Add device',
                         helperMaxLines: 2)),
                 if (widget.firstRun) ...[const SizedBox(height: 12), PassphraseField(pass)],
                 const SizedBox(height: 12),
                 TextField(controller: name, decoration: const InputDecoration(labelText: 'Name for this device')),
-                if (http && Platform.isAndroid) ...[
+                if (http && !drive && Platform.isAndroid) ...[
                   const SizedBox(height: 12),
                   const WarningBox('On Android, sync works only over HTTPS: Android blocks plain HTTP. '
                       'Use the server\'s https:// address.'),
                 ],
-                if (http && !Platform.isAndroid) ...[
+                if (http && !drive && !Platform.isAndroid) ...[
                   const SizedBox(height: 12),
                   WarningBox('Plain HTTP sends your device token unencrypted. Your vault contents stay encrypted, '
                       'but anyone on the network could use the token to read or overwrite the encrypted data. '
@@ -517,11 +597,12 @@ class _JoinScreenState extends State<JoinScreen> {
                       }),
                       title: const Text('Allow insecure LAN sync')),
                 ],
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(onPressed: () => setState(() => advanced = !advanced), child: Text(advanced ? 'Hide advanced' : 'Advanced')),
-                ),
-                if (advanced)
+                if (!drive)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(onPressed: () => setState(() => advanced = !advanced), child: Text(advanced ? 'Hide advanced' : 'Advanced')),
+                  ),
+                if (advanced && !drive)
                   TextField(
                       controller: pin,
                       autocorrect: false,
@@ -537,7 +618,11 @@ class _JoinScreenState extends State<JoinScreen> {
                   onPressed: busy ? null : _go,
                   child: busy
                       ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                      : Text(widget.firstRun ? 'Join' : 'Connect'),
+                      : Text(widget.firstRun
+                          ? 'Join'
+                          : drive
+                              ? 'Sign in to Google and connect'
+                              : 'Connect'),
                 ),
               ]),
             ),

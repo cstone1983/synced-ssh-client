@@ -16,6 +16,10 @@ class SyncStatus {
   final SyncPhase phase;
   final int? lastSuccessMs;
   final String? error;
+
+  /// The server's or cloud's error code for [error], when it gave one, such
+  /// as 'cloud_reset' when the cloud copy was deleted.
+  final String? errorCode;
   final int pending;
 
   /// Server time minus device time, in ms (null if unknown).
@@ -31,6 +35,7 @@ class SyncStatus {
   const SyncStatus(this.phase,
       {this.lastSuccessMs,
       this.error,
+      this.errorCode,
       this.pending = 0,
       this.clockSkewMs,
       this.unreadable = 0,
@@ -68,13 +73,17 @@ class SyncEngine {
   Stream<SyncStatus> get status => _status.stream;
 
   void _set(SyncPhase phase,
-      {String? error, int unreadable = 0, bool keyslotUnreadable = false}) {
+      {String? error,
+      String? errorCode,
+      int unreadable = 0,
+      bool keyslotUnreadable = false}) {
     final skew = api.lastServerTime == 0
         ? current.clockSkewMs
         : api.lastServerTime - DateTime.now().millisecondsSinceEpoch;
     current = SyncStatus(phase,
         lastSuccessMs: int.tryParse(store.kvGet('sync_last_success') ?? ''),
         error: error,
+        errorCode: errorCode,
         pending: store.pendingCount,
         clockSkewMs: skew,
         unreadable: unreadable,
@@ -137,7 +146,7 @@ class SyncEngine {
         stop();
         _set(SyncPhase.revoked, error: 'This device was revoked.');
       } else {
-        _fail(SyncPhase.error, e.message);
+        _fail(SyncPhase.error, e.message, code: e.code);
       }
     } on StateError catch (e) {
       // Vault locked mid-sync, or a vault mismatch. Not a secret.
@@ -148,11 +157,11 @@ class SyncEngine {
     return false;
   }
 
-  void _fail(SyncPhase phase, String message) {
+  void _fail(SyncPhase phase, String message, {String? code}) {
     _failures++;
     final seconds = (5 * (1 << (_failures - 1).clamp(0, 6))).clamp(5, 300);
     _notBefore = DateTime.now().add(Duration(seconds: seconds));
-    _set(phase, error: message);
+    _set(phase, error: message, errorCode: code);
   }
 
   // ---- keyslot ----
@@ -253,7 +262,7 @@ class SyncEngine {
   }
 
   Future<int> _pull() async {
-    var cursor = int.tryParse(store.kvGet('sync_cursor') ?? '') ?? 0;
+    var cursor = store.kvGet('sync_cursor') ?? '';
     var unreadable = 0;
     while (true) {
       final r = await api.pull(cursor);
@@ -261,7 +270,7 @@ class SyncEngine {
         if (!_mergeChange(c)) unreadable++;
       }
       cursor = r.cursor;
-      store.kvSet('sync_cursor', '$cursor');
+      store.kvSet('sync_cursor', cursor);
       if (!r.hasMore) return unreadable;
     }
   }

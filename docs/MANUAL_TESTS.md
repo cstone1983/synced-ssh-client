@@ -69,6 +69,17 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] Revoke B from A: B shows "revoked", keeps its data, and stops syncing.
 - [ ] Change the passphrase on A; after B syncs, B unlocks with the new one only.
 
+## Google Drive sync (after the Google Cloud setup in store/CHECKLIST.md)
+- [ ] Phone A: Sync > Use Google Drive > pick an account. It connects; Sync shows "Google Drive" and Up to date.
+- [ ] drive.google.com > Settings > Manage apps: SSH Sync is listed with hidden app data. Your own files are not touched.
+- [ ] Device B (phone or Windows): "I already have a vault" > Google Drive > same account, sync key from A's Add device, passphrase. B has A's hosts.
+- [ ] Same test with a different Google account on B: it says no vault was found, and nothing changes.
+- [ ] Edit on both, offline merge and conflict, delete: as for the server above.
+- [ ] Remove B from A: B shows revoked and keeps its data; A keeps syncing.
+- [ ] Delete the hidden data in Drive's Manage apps: A says the Drive data was deleted; "Upload again" brings it back and B picks it up.
+- [ ] "Delete SSH Sync data from Google Drive": the hidden data is gone; A stops syncing and keeps everything.
+- [ ] Windows: the browser opens Google's page; after allowing it, the app connects. Restart the app: no new sign-in is asked.
+
 ## Windows lock and updates
 - [ ] Auto-lock 1 minute, window in front, no mouse or keyboard for 2 minutes: the vault locks; open sessions keep running.
 - [ ] Press Win+L, sign back in: the vault is locked. With auto-lock set to Never it stays unlocked.

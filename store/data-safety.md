@@ -25,7 +25,7 @@ the form's help text as you go.
 | SSH sessions (username, password or key, everything typed) | Sent only to the server the user chose to connect to, end-to-end encrypted by SSH between the app and that server. The developer never receives it. |
 | Sync records to a self-hosted server | End-to-end encrypted on the device (XChaCha20-Poly1305 with a key only the user's devices hold). The server is the user's own. |
 | Device name and platform to a self-hosted server | Sent to a server the user runs, for the user's own device list; never to the developer. |
-| Sync through Google Drive (when it ships) | Records are end-to-end encrypted as above, stored in the user's own Drive app folder. See the note on device names below. |
+| Sync through Google Drive | Records, device names and the keyslot are end-to-end encrypted as above and stored in the app's hidden folder in the user's own Drive (scope `drive.appdata`, which sees nothing else). The developer has no server in the path and never receives it. File names hold only random device ids and counters. |
 | Google Play purchases (SSH Sync Pro) | Payment details go from the user to Google Play directly; the app never accesses them. The app only checks whether Pro is owned, on the device. |
 | QR scan for adding a device | Decoded on the device with zxing-cpp; nothing is sent. (ML Kit, which reports usage metrics to Google, was removed for this reason.) |
 | Windows update check | Windows only; not part of the Android app. |
@@ -44,15 +44,12 @@ If Play Console insists on the security questions anyway:
   on the device or in storage the user controls; Settings > Erase this
   device removes it, and the privacy policy says how to remove Drive data.
 
-## Before Drive sync ships: one decision
+## Device names on Drive (decided: encrypted)
 
-The device list sent to the sync backend holds each device's name and
-platform in plain text (the self-hosted server does the same today). For a
-self-hosted server that is the user's own machine. In Google Drive's app
-folder, Google could read those two strings. That is arguably still not
-"collection" by the developer, but the clean answer is to encrypt the device
-list for the Drive backend too, so that Drive holds nothing but ciphertext.
-That is a change to what gets encrypted, so it is your call; I recommend it.
+On the self-hosted server the device list holds each device's name and
+platform in plain text, because the server is the user's own machine. On
+Google Drive they are sealed with the vault key like every record (decided
+Dec 4 2026), so the Drive folder holds nothing but ciphertext and random ids.
 
 ## Re-check before each release
 
