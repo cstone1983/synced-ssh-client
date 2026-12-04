@@ -95,8 +95,10 @@ link). Twelve must stay opted in for 14 days in a row.
      and secret as repository secrets `DRIVE_DESKTOP_CLIENT_ID` and
      `DRIVE_DESKTOP_CLIENT_SECRET`; the Windows build hides Drive without
      them.
-  No client id goes in the Android app. Until step 4 is done, "Use Google
-  Drive" shows a sign-in error and nothing else changes.
+  6. GitHub > repository Settings > Secrets and variables > Actions >
+     Variables: add `DRIVE_SYNC` = `on`. Android builds made after that
+     offer Google Drive; before it they don't show it at all.
+  No client id goes in the Android app.
 - **Products** (after a build with billing is uploaded; I'll tell you):
   Monetize > Subscriptions: `sshsync_pro` with base plans `monthly`
   ($2.99, auto-renewing) and `yearly` ($19.99, auto-renewing); Monetize >

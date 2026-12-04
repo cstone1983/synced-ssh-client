@@ -13,10 +13,16 @@ import 'platform.dart';
 /// the only scope ever asked for is [DriveFiles.scope]. No profile, no email,
 /// no ID token. What is synced there is ciphertext either way.
 abstract class DriveAuth {
+  /// Android builds offer Drive only when made with --dart-define=DRIVE_SYNC=on,
+  /// which the workflows pass once the Google Cloud clients exist (the
+  /// repository variable DRIVE_SYNC). Before that, sign-in can only fail.
+  static const androidEnabled = String.fromEnvironment('DRIVE_SYNC') == 'on';
+
   /// The sign-in for this platform, or null where Drive sync isn't offered
-  /// (a Windows build made without a Google desktop client id).
+  /// (see [androidEnabled]; a Windows build made without a Google desktop
+  /// client id).
   static DriveAuth? forPlatform(SecureStore secure) {
-    if (Platform.isAndroid) return _AndroidDriveAuth();
+    if (Platform.isAndroid) return androidEnabled ? _AndroidDriveAuth() : null;
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       return _DesktopDriveAuth.configured ? _DesktopDriveAuth(secure) : null;
     }

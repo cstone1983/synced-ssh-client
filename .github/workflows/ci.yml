@@ -84,11 +84,13 @@ jobs:
           channel: stable
           cache: true
       - working-directory: app
+        env:
+          DRIVE_SYNC: ${{ vars.DRIVE_SYNC }}
         run: |
           flutter pub get
           flutter analyze
           flutter test
-          flutter build apk --release
+          flutter build apk --release --dart-define=DRIVE_SYNC="$DRIVE_SYNC"
       - name: Check the APK asks only for allowed permissions
         run: |
           aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"

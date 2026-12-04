@@ -79,7 +79,8 @@ Drive behind the real REST calls, including planted files) and
 `app/test/drive_sync_test.dart` (two app instances: connect, join, remove,
 delete).
 
-To turn it on: the Google Cloud project and OAuth clients in
+To turn it on: the Google Cloud project, the OAuth clients and the
+repository variable `DRIVE_SYNC=on` in
 `store/CHECKLIST.md`, which need the Play app signing SHA-1 from the first
 upload. Not yet tried on a real phone or PC.
 
