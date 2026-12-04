@@ -1,6 +1,45 @@
 # Status
 
-Last updated 2026-11-21. Phases 2–6 of `PLAN.md` were built in one pass, plus
+Last updated 2026-12-04.
+
+## Play Store release prep (December 2026)
+
+Goal: sell on Google Play as a freemium app (see the task brief in the
+project). First milestone: a closed-testing upload of the current app (free,
+with self-hosted sync). Drive sync, Play Billing and the paywall follow as
+updates during the 14-day closed test.
+
+Done on branch `claude/project-thread-obg9gi`:
+
+- `.github/workflows/play-release.yml`: signed AAB from repository secrets
+  (upload key, Play App Signing), versionCode from the clock, permission
+  allowlist check, never writes the key to the repo. See `docs/RELEASING.md`.
+- Target and compile SDK 36 (Play requires API 36 from 31 Aug 2026).
+- Removed permissions Play restricts or the app does not need:
+  `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (Settings now opens the system list
+  instead), `RECEIVE_BOOT_COMPLETED`, `RECORD_AUDIO`,
+  `WRITE_EXTERNAL_STORAGE`. CI fails if a new permission appears
+  (`app/android/permissions-allowlist.txt`).
+- QR scanning moved from `mobile_scanner` (ML Kit, which sends usage data to
+  Google) to `flutter_zxing` (zxing-cpp, on device). This is what lets the
+  Data safety form say "no data collected". Needs a phone test.
+- `store/`: listing text, Data safety, content rating, App content answers,
+  permission and foreground-service notes, closed testing plan, the owner's
+  release-day checklist (`store/CHECKLIST.md`), and the privacy policy site
+  (`store/site`, published by `pages.yml`).
+- New launcher icon (adaptive, with a themed layer), Windows icon, Play icon,
+  feature graphic, and phone / 7" / 10" tablet screenshots rendered from the
+  real screens with demo data (`app/test/store_screenshots_test.dart`,
+  `store/graphics/make_graphics.py`).
+
+Waiting on the owner: final package id and store name, Play Console account,
+upload key and secrets, privacy policy contact email.
+
+Not started yet: Google Drive sync backend, Play Billing and the Pro gate,
+paywall and onboarding, the remaining items under "Not built" below.
+
+## Earlier status (2026-11-21)
+ Phases 2–6 of `PLAN.md` were built in one pass, plus
 most of Phase 7 (packaging). Nothing here has been run on a physical Android
 phone or a physical Windows PC yet; that is what `MANUAL_TESTS.md` is for.
 
@@ -86,7 +125,7 @@ Total: 110 core tests, 51 server tests, 2 app tests.
   3.50 today. The terminal is isolated in `app/lib/ui/terminal.dart` if it
   needs replacing.
 - RSA-4096 generation is pure Dart and slow on phones (tens of seconds).
-- Android release builds are signed with a debug key until you add your own
-  (README).
+- The CI APK (and the app builder's sideload build) keep their own signing;
+  the Play bundle is signed with the upload key from secrets.
 - The first Linux run asks for a keyring password; that is the desktop
   keyring, not this app, and does not apply to Android or Windows.

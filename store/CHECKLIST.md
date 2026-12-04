@@ -56,8 +56,11 @@ unzip it: `app-release.aab`.
 2. Policy > App content: fill every form from `store/app-content.md`,
    `store/data-safety.md`, `store/content-rating.md` and
    `store/permissions.md` (foreground service).
-3. Store presence > Main store listing: text from `store/listing.md` (v1),
-   graphics from `store/graphics/`.
+3. Store presence > Main store listing: text from `store/listing.md` (v1).
+   Graphics from `store/graphics/`: app icon `icon-512.png`, feature
+   graphic `feature-graphic-1024x500.png`, phone screenshots
+   `screenshots/phone-*.png`, 7-inch tablet `screenshots/tablet7-*.png`,
+   10-inch tablet `screenshots/tablet10-*.png`.
 4. Testing > Closed testing > Create track (e.g. "beta"). Countries: pick
    yours or all. Testers: the Google Group's email (step 7).
 5. Create new release > upload `app-release.aab`. Accept **Play App
