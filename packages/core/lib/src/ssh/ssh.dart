@@ -657,7 +657,13 @@ class TerminalSession {
       }
       unawaited(Future.any([shell.done, conn.done])
           .catchError((_) {})
-          .whenComplete(() => _ended(conn, null, null)));
+          .whenComplete(() {
+        // The server reports an exit status or signal when the shell ends
+        // on its own (`exit`, Ctrl+D, `logout`). That is not a dropped
+        // connection, so it must not trigger an automatic reconnect.
+        final exited = shell.exitCode != null || shell.exitSignal != null;
+        _ended(conn, exited ? 'Session ended.' : null, null, exited: exited);
+      }));
     } on SshFailure catch (e) {
       _ended(null, e.message, e.kind);
     } catch (e) {
@@ -665,7 +671,8 @@ class TerminalSession {
     }
   }
 
-  void _ended(SshConnection? conn, String? message, SshFailureKind? kind) {
+  void _ended(SshConnection? conn, String? message, SshFailureKind? kind,
+      {bool exited = false}) {
     if (conn != null && !identical(conn, _conn)) return;
     final wasConnected = state == SessionState.connected;
     _forwards?.stop();
@@ -680,9 +687,11 @@ class TerminalSession {
       _note(error ?? 'Disconnected.');
       _mgr._recordHost(hostId, wasConnected ? 'disconnected' : 'failed');
       // Retry only what a retry can fix: not auth, host key or cancel.
-      final retryable = kind == null ||
-          kind == SshFailureKind.unreachable ||
-          kind == SshFailureKind.disconnected;
+      // A shell that exited on its own is finished, not dropped.
+      final retryable = !exited &&
+          (kind == null ||
+              kind == SshFailureKind.unreachable ||
+              kind == SshFailureKind.disconnected);
       if (autoReconnect && retryable && _attempts < 8) {
         final wait = [2, 5, 10, 20, 30, 60, 60, 60][_attempts++];
         reconnectIn = wait;
@@ -753,8 +762,12 @@ class SessionManager {
     if (!_changes.isClosed) _changes.add(null);
   }
 
-  int get activeCount =>
-      sessions.where((s) => s.state != SessionState.disconnected).length;
+  /// Sessions that are connected, connecting or waiting to reconnect.
+  /// A session waiting to retry still counts, so the Android background
+  /// service stays up and the retry timer isn't frozen.
+  int get activeCount => sessions
+      .where((s) => s.state != SessionState.disconnected || s.reconnectIn != null)
+      .length;
 
   void _recordHost(String? hostId, String status) {
     if (hostId == null) return;

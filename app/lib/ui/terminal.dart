@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -23,6 +24,9 @@ class Term {
   /// Sticky modifiers from the extra-keys row; apply to the next key.
   final ctrl = ValueNotifier(false), alt = ValueNotifier(false);
 
+  /// Where typed bytes go: the SSH session. Tests swap it to see them.
+  late void Function(String data) output = session.write;
+
   Term(this.session, int scrollback) : terminal = Terminal(maxLines: scrollback) {
     session.onData = terminal.write;
     terminal.onResize = (w, h, _, _) => session.resize(w, h);
@@ -35,13 +39,61 @@ class Term {
       }
       if (alt.value) out = '\x1b$out';
       ctrl.value = alt.value = false;
-      session.write(out);
+      output(out);
     };
   }
 
-  void key(TerminalKey k) {
-    terminal.keyInput(k, ctrl: ctrl.value, alt: alt.value);
+  /// Sends [k] with the armed Ctrl/Alt (or the ones given), then disarms
+  /// them. They are cleared first: keyInput writes through [Terminal.onOutput],
+  /// which would otherwise add a second Esc for Alt.
+  void key(TerminalKey k, {bool? withCtrl, bool? withAlt}) {
+    final c = withCtrl ?? ctrl.value, a = withAlt ?? alt.value;
     ctrl.value = alt.value = false;
+    final moved = (c || a) ? modifiedKey(k, ctrl: c, alt: a) : null;
+    if (moved != null) {
+      output(moved);
+    } else {
+      terminal.keyInput(k, ctrl: c, alt: a);
+    }
+  }
+
+  /// The xterm sequence for an arrow or paging key with Ctrl and/or Alt,
+  /// such as Esc [1;3A for Alt+Up. The terminal library sends the Ctrl code
+  /// for every modifier, so Alt+arrows would act as Ctrl+arrows.
+  static String? modifiedKey(TerminalKey k, {required bool ctrl, required bool alt}) {
+    final n = 1 + (alt ? 2 : 0) + (ctrl ? 4 : 0);
+    final letter = switch (k) {
+      TerminalKey.arrowUp => 'A',
+      TerminalKey.arrowDown => 'B',
+      TerminalKey.arrowRight => 'C',
+      TerminalKey.arrowLeft => 'D',
+      TerminalKey.home => 'H',
+      TerminalKey.end => 'F',
+      _ => null,
+    };
+    if (letter != null) return '\x1b[1;$n$letter';
+    return switch (k) {
+      TerminalKey.pageUp => '\x1b[5;$n~',
+      TerminalKey.pageDown => '\x1b[6;$n~',
+      _ => null,
+    };
+  }
+
+  /// Sends bytes as typed, ignoring the armed modifiers.
+  void send(String data) {
+    ctrl.value = alt.value = false;
+    controller.clearSelection();
+    output(data);
+  }
+
+  /// Selects what is on screen, as Ctrl+A does on desktop.
+  void selectAll() {
+    final b = terminal.buffer;
+    controller.setSelection(
+      b.createAnchor(0, b.height - terminal.viewHeight),
+      b.createAnchor(terminal.viewWidth, b.height - 1),
+      mode: SelectionMode.line,
+    );
   }
 
   String? get selectedText {
@@ -57,10 +109,113 @@ class Term {
     if (context.mounted) toast(context, 'Copied');
   }
 
-  Future<void> paste() async {
+  /// Pastes the clipboard after cleaning it (see [PreparedPaste]). More
+  /// than one line asks first, unless the user turned that off for this
+  /// host on this device.
+  Future<void> paste(BuildContext context) async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text;
-    if (text != null && text.isNotEmpty) terminal.paste(text);
+    final p = PreparedPaste.of(data?.text ?? '');
+    if (p.isEmpty) return;
+    var text = p.text;
+    if (p.multiLine && !_skipCheck) {
+      if (!context.mounted) return;
+      final choice = await showDialog<_PasteChoice>(
+        context: context,
+        builder: (_) => _PasteDialog(p, hostId: session.hostId),
+      );
+      if (choice == null) return;
+      if (choice.dontAsk) _skipCheck = true;
+      if (choice.oneLine) text = p.oneLine;
+    } else if (p.removed > 0 && context.mounted) {
+      toast(context, 'Removed ${p.removed} hidden character${p.removed == 1 ? '' : 's'} from the paste');
+    }
+    ctrl.value = alt.value = false;
+    controller.clearSelection();
+    terminal.paste(PreparedPaste.forTerminal(text));
+  }
+
+  String get _skipKey => 'paste_no_check:${session.hostId}';
+  bool get _skipCheck => session.hostId != null && App.i.store.kvGet(_skipKey) == '1';
+  set _skipCheck(bool v) {
+    if (session.hostId != null) App.i.store.kvSet(_skipKey, v ? '1' : null);
+  }
+}
+
+class _PasteChoice {
+  final bool oneLine, dontAsk;
+  const _PasteChoice(this.oneLine, this.dontAsk);
+}
+
+/// Asks before pasting several lines: each line would run as a command.
+class _PasteDialog extends StatefulWidget {
+  final PreparedPaste paste;
+  final String? hostId;
+  const _PasteDialog(this.paste, {this.hostId});
+  @override
+  State<_PasteDialog> createState() => _PasteDialogState();
+}
+
+class _PasteDialogState extends State<_PasteDialog> {
+  bool dontAsk = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.paste;
+    final scheme = Theme.of(context).colorScheme;
+    final lines = p.lines;
+    final more = lines.length - 3;
+    return AlertDialog(
+      title: Text('Paste ${lines.length} lines?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Each line runs as a command when it is pasted.', style: TextStyle(color: scheme.onSurfaceVariant)),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final l in lines.take(3))
+                  Text(
+                    l.isEmpty ? ' ' : l,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontFamily: mono, fontSize: 12),
+                  ),
+                if (more > 0) Text('…and $more more', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          if (p.removed > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Removed ${p.removed} hidden control character${p.removed == 1 ? '' : 's'}.',
+              style: TextStyle(color: scheme.tertiary),
+            ),
+          ],
+          if (widget.hostId != null)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: dontAsk,
+              onChanged: (v) => setState(() => dontAsk = v ?? false),
+              title: const Text("Don't ask for this host on this device"),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(context, _PasteChoice(true, dontAsk)),
+          child: const Text('As one line'),
+        ),
+        FilledButton(onPressed: () => Navigator.pop(context, _PasteChoice(false, dontAsk)), child: const Text('Paste')),
+      ],
+    );
   }
 }
 
@@ -99,11 +254,25 @@ class _TerminalPaneState extends State<TerminalPane> {
   final _pointers = <int, Offset>{};
   double? _pinchStart, _pinchFont;
 
+  /// Touch long-press: where and when the one finger went down. Holding
+  /// selects a word (the terminal does that); letting go opens the
+  /// Copy / Paste menu, like text fields do on a phone.
+  final _view = GlobalKey<TerminalViewState>();
+  Offset? _pressAt;
+  Timer? _pressTimer;
+  bool _pressLong = false, _pressMoved = false;
+
   Term get term => Terms.of(widget.session);
   double get _font => App.i.setting<double>('font_size');
   void _setFont(double v) => App.i.setSetting('font_size', v.clamp(8.0, 32.0));
 
   bool get _touch => touchLayoutOverride ?? Platform.isAndroid;
+
+  @override
+  void dispose() {
+    _pressTimer?.cancel();
+    super.dispose();
+  }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;
@@ -115,7 +284,7 @@ class _TerminalPaneState extends State<TerminalPane> {
         return KeyEventResult.handled;
       }
       if (k == LogicalKeyboardKey.keyV) {
-        term.paste();
+        term.paste(context);
         return KeyEventResult.handled;
       }
     }
@@ -159,24 +328,41 @@ class _TerminalPaneState extends State<TerminalPane> {
     return KeyEventResult.ignored;
   }
 
-  void _tap(TapUpDetails d, CellOffset cell) {
+  /// The web link under a terminal cell, if any.
+  String? _linkAtCell(CellOffset cell) {
     final buffer = term.terminal.buffer;
-    if (cell.y < 0 || cell.y >= buffer.height) return;
+    if (cell.y < 0 || cell.y >= buffer.height) return null;
     final line = buffer.lines[cell.y].getText();
     for (final m in _urlPattern.allMatches(line)) {
       if (cell.x >= m.start && cell.x < m.end) {
-        final url = m.group(0)!.replaceAll(RegExp(r'[.,;:]+$'), '');
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(
-            content: Text(url, maxLines: 2, overflow: TextOverflow.ellipsis),
-            action: SnackBarAction(
-                label: 'Open',
-                onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)),
-          ));
-        return;
+        return m.group(0)!.replaceAll(RegExp(r'[.,;:]+$'), '');
       }
     }
+    return null;
+  }
+
+  /// The web link under a point on screen, if any.
+  String? _linkAt(Offset global) {
+    final view = _view.currentState;
+    if (view == null || !view.mounted) return null;
+    final render = view.renderTerminal;
+    return _linkAtCell(render.getCellOffset(render.globalToLocal(global)));
+  }
+
+  void _tap(TapUpDetails d, CellOffset cell) {
+    final url = _linkAtCell(cell);
+    if (url == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(url, maxLines: 2, overflow: TextOverflow.ellipsis),
+          action: SnackBarAction(
+            label: 'Open',
+            onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+          ),
+        ),
+      );
   }
 
   void _pinch() {
@@ -207,20 +393,35 @@ class _TerminalPaneState extends State<TerminalPane> {
           onPointerDown: (e) {
             _pointers[e.pointer] = e.position;
             _pinch();
+            final single = _pointers.length == 1 && e.kind == PointerDeviceKind.touch;
+            _pressAt = single ? e.position : null;
+            _pressLong = _pressMoved = false;
+            _pressTimer?.cancel();
+            _pressTimer = single ? Timer(const Duration(milliseconds: 450), () => _pressLong = true) : null;
           },
           onPointerMove: (e) {
             if (_pointers.containsKey(e.pointer)) {
               _pointers[e.pointer] = e.position;
               if (_pointers.length == 2) _pinch();
             }
+            final at = _pressAt;
+            if (at != null && (e.position - at).distance > 12) _pressMoved = true;
           },
           onPointerUp: (e) {
             _pointers.remove(e.pointer);
             _pinchStart = null;
+            final long = _pressAt != null && _pressLong;
+            _pressAt = null;
+            _pressTimer?.cancel();
+            if (_touch && long && _pointers.isEmpty && (!_pressMoved || (term.selectedText?.isNotEmpty ?? false))) {
+              _contextMenu(e.position);
+            }
           },
           onPointerCancel: (e) {
             _pointers.remove(e.pointer);
             _pinchStart = null;
+            _pressAt = null;
+            _pressTimer?.cancel();
           },
           onPointerSignal: (e) {
             if (e is PointerScrollEvent && HardwareKeyboard.instance.isControlPressed) {
@@ -231,6 +432,7 @@ class _TerminalPaneState extends State<TerminalPane> {
             color: theme.background,
             child: TerminalView(
               term.terminal,
+              key: _view,
               controller: term.controller,
               focusNode: term.focus,
               autofocus: widget.autofocus,
@@ -252,17 +454,29 @@ class _TerminalPaneState extends State<TerminalPane> {
   }
 
   Future<void> _contextMenu(Offset at) async {
+    final link = _linkAt(at);
+    final hasSelection = term.selectedText?.isNotEmpty ?? false;
     final v = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
       items: [
-        PopupMenuItem(value: 'copy', enabled: term.selectedText?.isNotEmpty ?? false, child: const Text('Copy')),
         const PopupMenuItem(value: 'paste', child: Text('Paste')),
+        PopupMenuItem(value: 'copy', enabled: hasSelection, child: const Text('Copy')),
+        const PopupMenuItem(value: 'all', child: Text('Select all')),
+        if (link != null) const PopupMenuItem(value: 'link', child: Text('Open link')),
       ],
     );
     if (!mounted) return;
-    if (v == 'copy') await term.copy(context);
-    if (v == 'paste') await term.paste();
+    switch (v) {
+      case 'paste':
+        await term.paste(context);
+      case 'copy':
+        await term.copy(context);
+      case 'all':
+        term.selectAll();
+      case 'link':
+        await launchUrl(Uri.parse(link!), mode: LaunchMode.externalApplication);
+    }
   }
 }
 
@@ -332,51 +546,30 @@ class _Forwards extends StatelessWidget {
 }
 
 /// Keys a phone keyboard lacks. Ctrl and Alt are sticky: tap, then type.
+/// Paste sits first, where the thumb is; the arrows stay put at the right
+/// end while the rest scrolls. Arrows and PgUp/PgDn repeat while held.
 class ExtraKeys extends StatelessWidget {
   final Term term;
   const ExtraKeys(this.term, {super.key});
 
   @override
   Widget build(BuildContext context) {
+    Widget key(String label, TerminalKey k, {IconData? icon, String? semantics, bool repeat = false}) => KeyCap(
+      label: label,
+      icon: icon,
+      semantics: semantics,
+      onTap: () => term.key(k),
+      onRepeat: repeat
+          ? () {
+              // The modifiers armed at the press apply to every repeat.
+              final c = term.ctrl.value, a = term.alt.value;
+              term.key(k);
+              return () => term.key(k, withCtrl: c, withAlt: a);
+            }
+          : null,
+    );
+    Widget ch(String c) => KeyCap(label: c, onTap: () => term.terminal.textInput(c));
     final scheme = Theme.of(context).colorScheme;
-    Widget cap(String label, VoidCallback onTap, {bool active = false, String? semantics, IconData? icon}) => Semantics(
-          button: true,
-          label: semantics ?? label,
-          toggled: active ? true : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Material(
-              color: active ? scheme.primary : scheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(8),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onTap();
-                },
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 46, minHeight: 44),
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: icon != null
-                          ? Icon(icon, size: 18, color: scheme.onSurface)
-                          : Text(label,
-                              style: TextStyle(
-                                  fontFamily: mono,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: active ? scheme.onPrimary : scheme.onSurface)),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-    Widget key(String label, TerminalKey k, {IconData? icon, String? semantics}) =>
-        cap(label, () => term.key(k), icon: icon, semantics: semantics);
-    Widget ch(String c) => cap(c, () => term.terminal.textInput(c));
 
     return Material(
       color: scheme.surface,
@@ -386,28 +579,150 @@ class ExtraKeys extends StatelessWidget {
           height: 52,
           child: ListenableBuilder(
             listenable: Listenable.merge([term.ctrl, term.alt]),
-            builder: (context, _) => ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            builder: (context, _) => Row(
               children: [
-                key('Esc', TerminalKey.escape),
-                cap('Ctrl', () => term.ctrl.value = !term.ctrl.value, active: term.ctrl.value),
-                cap('Alt', () => term.alt.value = !term.alt.value, active: term.alt.value),
-                key('Tab', TerminalKey.tab),
-                ch('/'),
-                ch('|'),
-                ch('~'),
-                ch('-'),
-                key('←', TerminalKey.arrowLeft, icon: Icons.arrow_back, semantics: 'Left'),
-                key('↑', TerminalKey.arrowUp, icon: Icons.arrow_upward, semantics: 'Up'),
-                key('↓', TerminalKey.arrowDown, icon: Icons.arrow_downward, semantics: 'Down'),
-                key('→', TerminalKey.arrowRight, icon: Icons.arrow_forward, semantics: 'Right'),
-                key('Home', TerminalKey.home),
-                key('End', TerminalKey.end),
-                key('PgUp', TerminalKey.pageUp),
-                key('PgDn', TerminalKey.pageDown),
-                cap('Paste', term.paste, icon: Icons.content_paste, semantics: 'Paste'),
+                Expanded(
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                    children: [
+                      KeyCap(
+                        label: 'Paste',
+                        icon: Icons.content_paste,
+                        semantics: 'Paste',
+                        onTap: () => term.paste(context),
+                      ),
+                      key('Esc', TerminalKey.escape),
+                      KeyCap(label: 'Ctrl', active: term.ctrl.value, onTap: () => term.ctrl.value = !term.ctrl.value),
+                      KeyCap(label: 'Alt', active: term.alt.value, onTap: () => term.alt.value = !term.alt.value),
+                      key('Tab', TerminalKey.tab),
+                      KeyCap(label: '^C', semantics: 'Control C', onTap: () => term.send('\x03')),
+                      ch('/'),
+                      ch('|'),
+                      ch('~'),
+                      ch('-'),
+                      key('Home', TerminalKey.home),
+                      key('End', TerminalKey.end),
+                      key('PgUp', TerminalKey.pageUp, repeat: true),
+                      key('PgDn', TerminalKey.pageDown, repeat: true),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 4, top: 4, bottom: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      key('←', TerminalKey.arrowLeft, icon: Icons.arrow_back, semantics: 'Left', repeat: true),
+                      key('↑', TerminalKey.arrowUp, icon: Icons.arrow_upward, semantics: 'Up', repeat: true),
+                      key('↓', TerminalKey.arrowDown, icon: Icons.arrow_downward, semantics: 'Down', repeat: true),
+                      key('→', TerminalKey.arrowRight, icon: Icons.arrow_forward, semantics: 'Right', repeat: true),
+                    ],
+                  ),
+                ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One key on the extra-keys row. With [onRepeat] it acts on press and
+/// repeats while held: [onRepeat] runs once and returns what each repeat does.
+class KeyCap extends StatefulWidget {
+  final String label;
+  final IconData? icon;
+  final String? semantics;
+  final bool active;
+  final VoidCallback onTap;
+  final VoidCallback Function()? onRepeat;
+  const KeyCap({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.semantics,
+    this.active = false,
+    this.onRepeat,
+  });
+
+  static const repeatDelay = Duration(milliseconds: 400);
+  static const repeatEvery = Duration(milliseconds: 60);
+
+  @override
+  State<KeyCap> createState() => _KeyCapState();
+}
+
+class _KeyCapState extends State<KeyCap> {
+  Timer? _timer;
+
+  void _down() {
+    final again = widget.onRepeat!();
+    HapticFeedback.selectionClick();
+    _timer?.cancel();
+    _timer = Timer(KeyCap.repeatDelay, () {
+      _timer = Timer.periodic(KeyCap.repeatEvery, (_) => again());
+    });
+  }
+
+  void _stop() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  @override
+  void dispose() {
+    _stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final repeat = widget.onRepeat != null;
+    return Semantics(
+      button: true,
+      label: widget.semantics ?? widget.label,
+      toggled: widget.active ? true : null,
+      onTap: repeat ? widget.onTap : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: Material(
+          color: widget.active ? scheme.primary : scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTapDown: repeat ? (_) => _down() : null,
+            onTapUp: repeat ? (_) => _stop() : null,
+            onTapCancel: repeat ? _stop : null,
+            onTap: repeat
+                ? () {}
+                : () {
+                    HapticFeedback.selectionClick();
+                    widget.onTap();
+                  },
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: repeat && widget.icon != null ? 40 : 46, minHeight: 44),
+              child: ExcludeSemantics(
+                child: Center(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: repeat && widget.icon != null ? 4 : 8),
+                    child: widget.icon != null
+                        ? Icon(widget.icon, size: 18, color: scheme.onSurface)
+                        : Text(
+                            widget.label,
+                            style: TextStyle(
+                              fontFamily: mono,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: widget.active ? scheme.onPrimary : scheme.onSurface,
+                            ),
+                          ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -519,7 +834,7 @@ class SessionsViewState extends State<SessionsView> {
                     onPressed: () => setState(() => split = !split),
                   ),
                 IconButton(tooltip: 'Copy selection', icon: const Icon(Icons.copy), onPressed: () => Terms.of(cur).copy(context)),
-                IconButton(tooltip: 'Paste', icon: const Icon(Icons.content_paste), onPressed: () => Terms.of(cur).paste()),
+                IconButton(tooltip: 'Paste', icon: const Icon(Icons.content_paste), onPressed: () => Terms.of(cur).paste(context)),
               ]),
             ),
           ),

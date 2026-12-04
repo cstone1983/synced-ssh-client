@@ -20,7 +20,15 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  int index = 0; // narrow: Hosts, Sessions, Vault, Sync. wide: 0 terminals, 2 vault, 3 sync, 4 settings
+  // narrow: Hosts, Sessions, Vault, Sync. wide: 0 terminals, 2 vault, 3 sync, 4 settings
+  //
+  // Locking replaces this screen with the unlock screen, so the tab is kept
+  // outside the state: after unlocking you land where you were, usually the
+  // session you were typing in, not back on Hosts.
+  static int _remembered = 0;
+  int _index = _remembered;
+  int get index => _index;
+  set index(int v) => _index = _remembered = v;
   final quickFocus = FocusNode();
 
   App get app => App.i;
@@ -33,6 +41,8 @@ class _AppShellState extends State<AppShell> {
         if (mounted) checkForUpdatesOnStart(context);
       });
     }
+    // Nothing to go back to: the sessions closed while locked.
+    if (app.sessions.sessions.isEmpty && index == 1) index = 0;
     final n = app.interruptedSessions;
     if (n > 0) {
       app.interruptedSessions = 0;

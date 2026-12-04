@@ -239,6 +239,15 @@ class App extends ChangeNotifier {
     };
     final groupIds = {for (final g in groups) g.str('name').toLowerCase(): g.id};
     final creds = {for (final c in credentials) c.str('username'): c.id};
+    // A user with no login yet gets one that asks for the password, as
+    // "Save this host" does after a quick connect. Otherwise the host shows
+    // "no login" and can't be opened.
+    String? credFor(String? user) {
+      final u = user?.trim();
+      if (u == null || u.isEmpty) return null;
+      return creds[u] ??= store.put(
+          RecordType.credential, {'label': u, 'username': u, 'prompt_password': true});
+    }
     final byName = <String, String>{};
     var added = 0;
     for (final h in items) {
@@ -255,12 +264,11 @@ class App extends ChangeNotifier {
         'nickname': h.nickname,
         'hostname': h.hostname,
         'port': h.port,
-        'credential_id': h.user == null ? null : creds[h.user],
+        'credential_id': credFor(h.user),
         'auth_order': AuthOrder.keyThenPassword,
         'group_id': groupId,
         'tags': h.tags,
         'notes': [
-          if (h.user != null && creds[h.user] == null) 'User: ${h.user}',
           if (h.identityFile != null) 'Key file: ${h.identityFile}',
         ].join('\n'),
       });

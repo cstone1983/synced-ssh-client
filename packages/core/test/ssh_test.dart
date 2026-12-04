@@ -355,8 +355,27 @@ AllowTcpForwarding yes
     }
     expect(s.state, SessionState.disconnected);
     expect(s.reconnectIn, 2, reason: 'unreachable is retried');
+    expect(mgr.activeCount, greaterThanOrEqualTo(1),
+        reason: 'a session waiting to retry keeps the background service up');
     s.cancelReconnect();
     expect(s.reconnectIn, isNull);
+    mgr.close(s);
+  });
+
+  test('typing exit ends the session without reconnecting', () async {
+    final s = mgr.open(spec(), autoReconnect: true);
+    for (var i = 0; i < 100 && s.state != SessionState.connected; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(s.state, SessionState.connected, reason: s.error);
+    s.write('exit\n');
+    for (var i = 0; i < 100 && s.state != SessionState.disconnected; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(s.state, SessionState.disconnected);
+    expect(s.reconnectIn, isNull, reason: 'a clean exit is not a dropped connection');
+    expect(s.error, 'Session ended.');
+    mgr.close(s);
   });
 
   test('jump host: connects through another SSH hop', () async {
