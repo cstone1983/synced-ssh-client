@@ -257,6 +257,7 @@ void main() {
 
     expect(await a.sync(), isFalse);
     expect(a.engine.current.error, contains('deleted'));
+    expect(a.engine.current.errorCode, 'cloud_reset');
     expect(a.store.get(id), isNotNull, reason: 'nothing local is lost');
 
     // "Upload again": forget what was synced and start over.
