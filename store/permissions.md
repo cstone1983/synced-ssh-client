@@ -24,6 +24,9 @@ Removed on purpose (they come from plugins):
   started at boot.
 - `RECORD_AUDIO`, `WRITE_EXTERNAL_STORAGE`: from the camera plugin's video
   recording. QR scanning records nothing.
+- `READ_EXTERNAL_STORAGE`: added by the build tools whenever a plugin asks
+  for `WRITE_EXTERNAL_STORAGE`. Picking a QR picture uses the system photo
+  picker, which needs no permission.
 
 ## Foreground service declaration (Play Console > App content > Foreground service permissions)
 
