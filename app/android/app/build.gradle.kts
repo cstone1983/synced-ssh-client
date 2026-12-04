@@ -56,6 +56,14 @@ android {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
+
+    // The release build's lint pass crashes inside lint itself while parsing
+    // the camera plugin's Java doc comments (NoSuchMethodError in
+    // JavaDocParser, a lint bug, not a finding). Keep lint out of the
+    // release build; run it on its own with `gradlew :app:lintRelease`.
+    lint {
+        checkReleaseBuilds = false
+    }
 }
 
 kotlin {
