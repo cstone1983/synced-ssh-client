@@ -3,6 +3,8 @@ export 'src/crypto/sodium_crypto.dart';
 export 'src/store/schema.dart';
 export 'src/store/store.dart';
 export 'src/sync/api.dart';
+export 'src/sync/cloud.dart';
+export 'src/sync/drive.dart';
 export 'src/sync/engine.dart';
 export 'src/sync/hlc.dart';
 export 'src/sync/merge.dart';

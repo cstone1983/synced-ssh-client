@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
+import '../drive_auth.dart';
 import '../main.dart';
 import '../platform.dart';
 import '../services.dart';
@@ -110,13 +111,19 @@ class _SyncScreenState extends State<SyncScreen> {
                             Text(sync.configured
                                 ? 'SSH Sync Pro is no longer active for this Google account, so this device has stopped syncing. '
                                     'Everything stays on this device, and sync picks up where it left off when Pro is back.'
-                                : 'Keep your phone, tablet and PC in step through a server you run. '
-                                    'Everything is encrypted on the device first; the server only ever stores ciphertext.')
+                                : 'Keep your phone, tablet and PC in step through your own Google Drive or a server you run. '
+                                    'Everything is encrypted on the device first; Drive and the server only ever store ciphertext.')
                           else if (!sync.configured)
-                            const Text('Everything works without it. Connect a server you run to keep your devices in step. '
-                                'The server only ever stores encrypted data.')
+                            Text(sync.driveAvailable
+                                ? 'Everything works without it. Sync through your own Google Drive, or a server you run, to keep your devices in step. '
+                                    'Only encrypted data ever leaves this device.'
+                                : 'Everything works without it. Connect a server you run to keep your devices in step. '
+                                    'The server only ever stores encrypted data.')
                           else ...[
-                            SelectableText(sync.url ?? '', style: const TextStyle(fontFamily: mono, fontSize: 13)),
+                            if (sync.isDrive)
+                              const Text('Google Drive (a hidden app folder only SSH Sync can see)')
+                            else
+                              SelectableText(sync.url ?? '', style: const TextStyle(fontFamily: mono, fontSize: 13)),
                             const SizedBox(height: 4),
                             Text('Last successful sync: ${timeAgo(st?.lastSuccessMs)}', style: TextStyle(color: scheme.onSurfaceVariant)),
                             if (st?.error != null && st?.phase != SyncPhase.idle)
@@ -124,7 +131,8 @@ class _SyncScreenState extends State<SyncScreen> {
                             if (st?.phase == SyncPhase.offline)
                               Padding(
                                   padding: const EdgeInsets.only(top: 6),
-                                  child: Text('Keep working. Changes are saved here and sent when the server is reachable.',
+                                  child: Text(
+                                      'Keep working. Changes are saved here and sent when ${sync.isDrive ? 'Google Drive' : 'the server'} is reachable.',
                                       style: TextStyle(color: scheme.onSurfaceVariant))),
                           ],
                           if (sync.insecureLan) ...[
@@ -149,6 +157,11 @@ class _SyncScreenState extends State<SyncScreen> {
                             const SizedBox(height: 12),
                             const WarningBox('Another device revoked this one. Local data is untouched. Disconnect, then enroll again or erase this device in Settings.'),
                           ],
+                          if (st?.errorCode == 'cloud_reset') ...[
+                            const SizedBox(height: 12),
+                            const WarningBox('The SSH Sync data in Google Drive was deleted, from another device or in Drive\'s settings. '
+                                'Everything is still on this device. Upload it again to start syncing, or disconnect.'),
+                          ],
                           const SizedBox(height: 14),
                           Wrap(spacing: 8, runSpacing: 8, children: [
                             if (locked)
@@ -158,17 +171,49 @@ class _SyncScreenState extends State<SyncScreen> {
                                 onPressed: () => Navigator.push(
                                     context, MaterialPageRoute<void>(builder: (_) => const ProScreen(reason: ProFeature.sync))),
                               ),
-                            if (!sync.configured && !locked)
-                              FilledButton.icon(
+                            if (!sync.configured && !locked) ...[
+                              if (sync.driveAvailable)
+                                FilledButton.icon(
+                                  icon: const Icon(Icons.add_to_drive),
+                                  label: const Text('Use Google Drive'),
+                                  onPressed: () async {
+                                    await Navigator.push(
+                                        context, MaterialPageRoute<void>(builder: (_) => const JoinScreen(firstRun: false, drive: true)));
+                                    _loadDevices();
+                                  },
+                                ),
+                              (sync.driveAvailable ? OutlinedButton.icon : FilledButton.icon)(
                                 icon: const Icon(Icons.link),
                                 label: const Text('Connect to server'),
                                 onPressed: () async {
                                   await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const JoinScreen(firstRun: false)));
                                   _loadDevices();
                                 },
-                              )
-                            else if (sync.configured) ...[
-                              if (!locked && st?.phase != SyncPhase.revoked)
+                              ),
+                            ] else if (sync.configured) ...[
+                              if (!locked && st?.errorCode == 'cloud_reset')
+                                FilledButton.icon(
+                                  icon: const Icon(Icons.cloud_upload_outlined),
+                                  label: const Text('Upload again'),
+                                  onPressed: () async {
+                                    await sync.uploadAgain();
+                                    _loadDevices();
+                                  },
+                                ),
+                              if (!locked && sync.isDrive && (st?.errorCode == 'drive_signin' || st?.errorCode == 'drive_access'))
+                                FilledButton.icon(
+                                  icon: const Icon(Icons.login),
+                                  label: const Text('Sign in to Google'),
+                                  onPressed: () async {
+                                    try {
+                                      await sync.signInToDriveAgain();
+                                    } on DriveSignInException catch (e) {
+                                      if (context.mounted) toast(context, e.message);
+                                    }
+                                    _loadDevices();
+                                  },
+                                ),
+                              if (!locked && st?.phase != SyncPhase.revoked && st?.errorCode != 'cloud_reset')
                                 FilledButton.icon(
                                   icon: const Icon(Icons.qr_code_2),
                                   label: const Text('Add device'),
@@ -176,8 +221,13 @@ class _SyncScreenState extends State<SyncScreen> {
                                 ),
                               OutlinedButton(
                                 onPressed: () async {
-                                  if (await confirm(context, 'Disconnect from server?',
-                                      'This device stops syncing and is removed from the server\'s device list. Your data stays on this device.',
+                                  if (await confirm(
+                                      context,
+                                      sync.isDrive ? 'Stop syncing with Google Drive?' : 'Disconnect from server?',
+                                      sync.isDrive
+                                          ? 'This device stops syncing, is marked as removed, and signs out of Google here. '
+                                              'Your data stays on this device and in Drive for your other devices.'
+                                          : 'This device stops syncing and is removed from the server\'s device list. Your data stays on this device.',
                                       action: 'Disconnect')) {
                                     await sync.disconnect();
                                     setState(() => devices = null);
@@ -228,7 +278,9 @@ class _SyncScreenState extends State<SyncScreen> {
                             return Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 4),
                               child: Row(children: [
-                                Expanded(child: Text('The device list needs the server to be reachable.', style: TextStyle(color: scheme.onSurfaceVariant))),
+                                Expanded(
+                                    child: Text('The device list needs ${sync.isDrive ? 'Google Drive' : 'the server'} to be reachable.',
+                                        style: TextStyle(color: scheme.onSurfaceVariant))),
                                 TextButton(onPressed: _loadDevices, child: const Text('Retry')),
                               ]),
                             );
@@ -255,9 +307,11 @@ class _SyncScreenState extends State<SyncScreen> {
                                               return;
                                             }
                                             try {
-                                              await sync.api!.revokeDevice(d.id);
+                                              await sync.removeDevice(d.id);
                                             } catch (_) {
-                                              if (context.mounted) toast(context, 'Could not reach the server.');
+                                              if (context.mounted) {
+                                                toast(context, 'Could not reach ${sync.isDrive ? 'Google Drive' : 'the server'}.');
+                                              }
                                             }
                                             _loadDevices();
                                           },
@@ -268,6 +322,32 @@ class _SyncScreenState extends State<SyncScreen> {
                           );
                         },
                       ),
+                      if (sync.isDrive)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            onPressed: () async {
+                              if (!await confirm(
+                                  context,
+                                  'Delete SSH Sync data from Google Drive?',
+                                  'Removes every SSH Sync file from your Google Drive and stops syncing on this device. '
+                                      'Everything stays on this device. Your other devices stop syncing until they upload again or disconnect.',
+                                  action: 'Delete',
+                                  danger: true)) {
+                                return;
+                              }
+                              try {
+                                final n = await sync.deleteDriveData();
+                                if (context.mounted) toast(context, 'Deleted $n file(s) from Google Drive.');
+                              } catch (_) {
+                                if (context.mounted) toast(context, 'Could not reach Google Drive. Nothing was changed here.');
+                              }
+                              setState(() => devices = null);
+                            },
+                            child: Text('Delete SSH Sync data from Google Drive', style: TextStyle(color: scheme.error)),
+                          ),
+                        )
+                      else
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton(
@@ -394,14 +474,18 @@ class _InviteScreenState extends State<InviteScreen> {
               if (v == null) {
                 return const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('The server must be reachable to add a device.')));
               }
+              final drive = App.i.sync.isDrive;
               final scheme = Theme.of(context).colorScheme;
               return ListView(padding: const EdgeInsets.all(20), children: [
                 Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 440),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      const Text('On the new device choose "I already have a vault on another device", then scan this code '
-                          'or enter the three values below. You will also need your master passphrase.'),
+                      Text(drive
+                          ? 'On the new device choose "I already have a vault on another device", sign in to the same Google account, '
+                              'then scan this code or enter the sync key below. You will also need your master passphrase.'
+                          : 'On the new device choose "I already have a vault on another device", then scan this code '
+                              'or enter the three values below. You will also need your master passphrase.'),
                       const SizedBox(height: 16),
                       Center(
                         child: Container(
@@ -411,10 +495,14 @@ class _InviteScreenState extends State<InviteScreen> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      const WarningBox('This contains your sync key. Show it only to your own devices. The code works once and expires in 10 minutes.'),
+                      WarningBox(drive
+                          ? 'This contains your sync key. Show it only to your own devices.'
+                          : 'This contains your sync key. Show it only to your own devices. The code works once and expires in 10 minutes.'),
                       const SizedBox(height: 16),
-                      _kv(context, 'Server', App.i.sync.url ?? ''),
-                      _kv(context, 'One-time code', v.code),
+                      if (!drive) ...[
+                        _kv(context, 'Server', App.i.sync.url ?? ''),
+                        _kv(context, 'One-time code', v.code),
+                      ],
                       _kv(context, 'Sync key', v.syncKey),
                       const SizedBox(height: 12),
                       OutlinedButton.icon(

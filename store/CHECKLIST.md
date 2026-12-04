@@ -72,13 +72,33 @@ link). Twelve must stay opted in for 14 days in a row.
 
 ## After the first upload (not Friday)
 
-- **Drive OAuth client:** Google Cloud console > new project > OAuth consent
-  screen (External, app name, your email, scope `drive.appdata`) > Clients >
-  Android client with the package id and the **SHA-1 of the app signing
-  key** from Play Console > Test and release > App integrity > App signing.
-  Add a second Android client with your upload key's SHA-1 for local test
-  builds, and a Desktop client for Windows. That SHA-1 only exists after
-  the first upload, which is why this waits.
+- **Google Drive sync** (the app side is built; this is what turns it on).
+  Google matches the Android app by package id and signing certificate, so
+  this waits for the app signing SHA-1, which only exists after the first
+  upload. In the Google Cloud console:
+  1. New project "SSH Sync". APIs & Services > Library > enable **Google
+     Drive API**.
+  2. Google Auth Platform > Branding: app name SSH Sync, your support
+     email, home page and privacy policy links (the Pages site). No logo:
+     a logo is what triggers Google's brand review.
+  3. Audience: External. Data access: add the one scope
+     `https://www.googleapis.com/auth/drive.appdata` (Google lists it as
+     non-sensitive, so no security review). Then **Publish app**: while it
+     is in "Testing", only listed test users can sign in and their grants
+     expire after 7 days.
+  4. Clients > Create client > Android, package `dev.sshsync.sshsync`, with
+     the **app signing key SHA-1** from Play Console > Test and release >
+     App integrity > App signing. Make a second Android client with the
+     **upload key** SHA-1 (for builds you install yourself), and one for
+     the Stone Apps sideload build with its own package id and SHA-1.
+  5. Clients > Create client > Desktop app, for Windows. Save its client id
+     and secret as repository secrets `DRIVE_DESKTOP_CLIENT_ID` and
+     `DRIVE_DESKTOP_CLIENT_SECRET`; the Windows build hides Drive without
+     them.
+  6. GitHub > repository Settings > Secrets and variables > Actions >
+     Variables: add `DRIVE_SYNC` = `on`. Android builds made after that
+     offer Google Drive; before it they don't show it at all.
+  No client id goes in the Android app.
 - **Products** (after a build with billing is uploaded; I'll tell you):
   Monetize > Subscriptions: `sshsync_pro` with base plans `monthly`
   ($2.99, auto-renewing) and `yearly` ($19.99, auto-renewing); Monetize >

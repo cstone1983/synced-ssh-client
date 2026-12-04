@@ -54,7 +54,10 @@ class PushResult {
 
 class PullResult {
   final List<RemoteChange> changes;
-  final int cursor;
+
+  /// Where the next pull starts. Opaque to the engine: a number for the
+  /// server, a small JSON map for cloud storage.
+  final String cursor;
   final bool hasMore;
   PullResult(this.changes, this.cursor, this.hasMore);
 }
@@ -81,7 +84,7 @@ class RemoteKeyslot {
 
 /// What the sync engine needs from a server. Blobs are opaque ciphertext.
 abstract class SyncApi {
-  Future<PullResult> pull(int since, {int limit = 200});
+  Future<PullResult> pull(String since, {int limit = 200});
   Future<List<PushResult>> push(List<PushItem> items);
   Future<RemoteKeyslot?> getKeyslot();
 
@@ -280,11 +283,11 @@ class HttpSyncApi implements SyncApi {
       j['seq'] as int, j['deleted'] as bool, base64.decode(j['blob'] as String));
 
   @override
-  Future<PullResult> pull(int since, {int limit = 200}) async {
+  Future<PullResult> pull(String since, {int limit = 200}) async {
     final j = await _send('GET', '/v1/pull',
-        query: {'since': '$since', 'limit': '$limit'});
+        query: {'since': '${int.tryParse(since) ?? 0}', 'limit': '$limit'});
     return PullResult([for (final c in j['changes'] as List) _change(c as Map)],
-        j['cursor'] as int, j['has_more'] as bool);
+        '${j['cursor'] as int}', j['has_more'] as bool);
   }
 
   @override

@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
+import 'drive_auth.dart';
 import 'platform.dart';
 import 'pro.dart';
 
@@ -287,14 +290,30 @@ class App extends ChangeNotifier {
 class SyncService {
   final App app;
   SyncEngine? engine;
-  HttpSyncApi? api;
+  SyncApi? api;
+  DriveFiles? _drive;
   StreamSubscription<SyncStatus>? _sub;
   SyncService(this.app);
 
   Store get _store => app.store;
 
+  /// Google sign-in for Drive sync, or null where this build can't offer it.
+  late final DriveAuth? driveAuth = driveAuthForTests ?? DriveAuth.forPlatform(app.secure);
+
+  /// Tests: a stand-in Google sign-in and HTTP client for Drive.
+  @visibleForTesting
+  static DriveAuth? driveAuthForTests;
+  @visibleForTesting
+  static http.Client Function()? driveClientForTests;
+
+  DriveFiles _driveFiles(DriveAuth auth) => DriveFiles(auth.token, client: driveClientForTests?.call());
+  bool get driveAvailable => driveAuth != null;
+
   Map<String, dynamic> get config => _store.kvJson('sync');
-  bool get configured => config['url'] != null;
+  bool get configured => config['url'] != null || isDrive;
+
+  /// Syncing through the user's own Google Drive rather than a server.
+  bool get isDrive => config['backend'] == 'drive';
   String? get url => config['url'] as String?;
   bool get insecureLan => config['allow_insecure'] == true;
   SyncStatus? get status => engine?.current;
@@ -316,8 +335,15 @@ class SyncService {
   /// Sync is SSH Sync Pro in the Play build.
   bool get allowed => app.pro.allows(ProFeature.sync);
 
-  Future<void> onUnlock() async {
+  Future<void>? _starting;
+
+  /// Starts the engine if sync is set up. Calls that overlap share one start,
+  /// so two callers can't start two engines.
+  Future<void> onUnlock() => _starting ??= _onUnlock().whenComplete(() => _starting = null);
+
+  Future<void> _onUnlock() async {
     if (!configured || engine != null || !allowed) return;
+    if (isDrive) return _startDrive();
     final token = await app.secure.read('sync_token');
     final pending = await app.secure.read('sync_token_pending');
     final sk = await app.secure.read('sync_key');
@@ -330,12 +356,36 @@ class SyncService {
     engine!.start(interval: Duration(seconds: app.setting<int>('sync_interval')));
   }
 
+  Future<void> _startDrive() async {
+    final auth = driveAuth;
+    final id = config['device_id'] as String?;
+    final sk = await app.secure.read('sync_key');
+    if (auth == null || id == null || sk == null || !app.unlocked) return;
+    _drive = _driveFiles(auth);
+    api = _cloud(_drive!, id, SyncKey.parse(sk));
+    engine = SyncEngine(_store, api!, syncKey: SyncKey.parse(sk));
+    _sub = engine!.status.listen((_) => app.touch());
+    // Every run lists the folder; Drive's free quota is generous, but there
+    // is no need to look more than every two minutes.
+    final s = app.setting<int>('sync_interval');
+    engine!.start(interval: Duration(seconds: s < 120 ? 120 : s));
+  }
+
+  CloudSyncApi _cloud(CloudFiles files, String deviceId, Uint8List? sk) =>
+      CloudSyncApi(files, deviceId, app.vault,
+          syncKey: sk,
+          deviceName: config['device_name'] as String? ?? '',
+          platform: _platform);
+
   void onLock() {
     _sub?.cancel();
     engine?.dispose();
-    api?.close();
+    final a = api;
+    if (a is HttpSyncApi) a.close();
+    _drive?.close();
     engine = null;
     api = null;
+    _drive = null;
   }
 
   /// Pro turned on or off: start or stop the engine to match.
@@ -472,7 +522,168 @@ class SyncService {
       probe.close();
     }
     app._afterUnlock();
+    // _afterUnlock starts the engine without waiting; wait for it here so
+    // the first sync runs now.
+    await onUnlock();
     await syncNow();
+  }
+
+  // ---- Google Drive ----
+
+  static String _newDeviceId() {
+    final r = Random.secure();
+    return List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  static String _trimName(String name) {
+    final n = name.trim();
+    return n.length > 64 ? n.substring(0, 64) : n;
+  }
+
+  DriveAuth _auth() {
+    final a = driveAuth;
+    if (a == null) throw StateError('Google Drive sync is not available in this build.');
+    return a;
+  }
+
+  Future<void> _saveDrive(String deviceId, String vaultId, String skText, String deviceName) async {
+    await app.secure.write('sync_token', null);
+    await app.secure.write('sync_token_pending', null);
+    await app.secure.write('sync_key', skText);
+    _store.resetSyncState();
+    _store.kvSet('sync_cursor', null);
+    _store.kvSet('keyslot_version', null);
+    _store.kvSetJson('sync', {
+      'backend': 'drive',
+      'device_id': deviceId,
+      'vault_id': vaultId,
+      'device_name': deviceName,
+    });
+  }
+
+  /// Sync this (unlocked) device through the user's Google Drive. Asks the
+  /// user to pick a Google account. If that Drive already holds a vault,
+  /// [syncKeyText] is required and must open it, and it must be this
+  /// device's vault.
+  Future<void> connectDrive(String deviceName, {String? syncKeyText}) async {
+    if (configured) throw StateError('Disconnect the current sync first.');
+    final auth = _auth();
+    await auth.signIn();
+    final files = _driveFiles(auth);
+    try {
+      // No sync key yet: this only asks whether any keyslot is there.
+      final remote = await _cloud(files, _newDeviceId(), null).getKeyslot();
+      final String skText;
+      if (remote == null) {
+        skText = SyncKey.format(SyncKey.generate(app.crypto));
+      } else {
+        if (syncKeyText == null || syncKeyText.trim().isEmpty) {
+          throw StateError('This Google Drive already has an SSH Sync vault. '
+              'Enter its sync key (Sync > Add device on your other device).');
+        }
+        final sk = SyncKey.parse(syncKeyText);
+        final real = await _cloud(files, _newDeviceId(), sk).getKeyslot();
+        if (real == null) {
+          throw StateError('That sync key does not match the vault in this Google Drive.');
+        }
+        final theirs = SyncKey.openKeyslot(app.crypto, sk, real.blob);
+        if (theirs.vaultId != app.keyslot!.vaultId) {
+          throw StateError('This Google Drive holds a different vault than this device. '
+              'To join it, reset this device and choose "Join existing vault".');
+        }
+        skText = SyncKey.format(sk);
+      }
+      await _saveDrive(_newDeviceId(), app.keyslot!.vaultId, skText, _trimName(deviceName));
+    } catch (_) {
+      await auth.signOut();
+      rethrow;
+    } finally {
+      files.close();
+    }
+    await onUnlock();
+    await syncNow();
+  }
+
+  /// First run on a new device: fetch the vault from Google Drive, then
+  /// unlock it with the master passphrase.
+  Future<void> joinDrive(String syncKeyText, String passphrase, String deviceName) async {
+    final sk = SyncKey.parse(syncKeyText);
+    final auth = _auth();
+    await auth.signIn();
+    final files = _driveFiles(auth);
+    final id = _newDeviceId();
+    try {
+      final remote = await _cloud(files, id, sk).getKeyslot();
+      if (remote == null) {
+        throw StateError('No vault for this sync key was found in this Google Drive. '
+            'Sign in with the same Google account as your other device, and check the sync key.');
+      }
+      final slot = SyncKey.openKeyslot(app.crypto, sk, remote.blob);
+      await app.vault.unlock(slot, passphrase);
+      _store.kvSet('keyslot', slot.encode());
+      await _saveDrive(id, slot.vaultId, SyncKey.format(sk), _trimName(deviceName));
+      _store.kvSet('keyslot_version', '${remote.version}');
+    } catch (_) {
+      await auth.signOut();
+      rethrow;
+    } finally {
+      files.close();
+    }
+    app._afterUnlock();
+    // _afterUnlock starts the engine without waiting; wait for it here so
+    // the first sync runs now.
+    await onUnlock();
+    await syncNow();
+  }
+
+  /// Sign in to Google again after the grant expired or was removed.
+  Future<void> signInToDriveAgain() async {
+    await _auth().signIn();
+    restart();
+    await syncNow();
+  }
+
+  /// Remove another device. On Drive, this device then uploads its whole
+  /// copy again, so whatever the removed device wrote earlier (and this
+  /// device has) stays available to the rest.
+  Future<void> removeDevice(String id) async {
+    await api!.revokeDevice(id);
+    if (isDrive) {
+      _store.resetSyncState();
+      await syncNow();
+    }
+  }
+
+  /// After the Drive copy was deleted (outside the app, or from another
+  /// device): upload everything this device has, as a fresh start.
+  Future<void> uploadAgain() async {
+    _store.resetSyncState();
+    _store.kvSet('sync_cursor', null);
+    _store.kvSet('keyslot_version', null);
+    restart();
+    await syncNow();
+  }
+
+  /// Delete every SSH Sync file in the user's Google Drive and stop syncing
+  /// here. Local data stays. Other devices stop syncing until they upload
+  /// again or disconnect.
+  Future<int> deleteDriveData() async {
+    if (!isDrive) throw StateError('Not syncing with Google Drive.');
+    final a = api;
+    final int n;
+    if (a is CloudSyncApi) {
+      n = await a.deleteEverything();
+    } else {
+      // Sync isn't running (locked, or Pro lapsed): delete all the same.
+      final files = _driveFiles(_auth());
+      try {
+        n = await _cloud(files, config['device_id'] as String, null).deleteEverything();
+      } finally {
+        files.close();
+      }
+    }
+    await disconnect(revokeSelf: false);
+    return n;
   }
 
   /// Stop syncing on this device. Local data stays.
@@ -483,7 +694,9 @@ class SyncService {
         await api?.revokeDevice(id);
       } catch (_) {}
     }
+    final wasDrive = isDrive;
     onLock();
+    if (wasDrive) await driveAuth?.signOut();
     await app.secure.write('sync_token', null);
     await app.secure.write('sync_token_pending', null);
     await app.secure.write('sync_key', null);
@@ -497,8 +710,18 @@ class SyncService {
   /// Text for the QR another device scans to join: server address, a
   /// one-time code and the sync key. Treat it like a password.
   Future<({String payload, String code, int expiresAt, String syncKey})> invite() async {
-    final c = await api!.createEnrollmentCode();
     final sk = (await app.secure.read('sync_key'))!;
+    if (isDrive) {
+      // No code: the other device signs in to the same Google account, and
+      // the sync key is what lets it open the vault.
+      return (
+        payload: jsonEncode({'sshsync': 1, 'drive': true, 'sk': sk}),
+        code: '',
+        expiresAt: 0,
+        syncKey: sk,
+      );
+    }
+    final c = await api!.createEnrollmentCode();
     return (
       payload: jsonEncode({
         'sshsync': 1,

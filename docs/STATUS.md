@@ -46,8 +46,46 @@ and the Windows licence options are in `store/billing.md`.
 
 Decided: device names are encrypted on Google Drive.
 
-Not started yet: Google Drive sync backend, first-run Pro onboarding, the
-remaining items under "Not built" below.
+### Google Drive sync (built, waiting on the Google Cloud setup)
+
+A second sync backend, Pro like the server, that keeps the vault in the
+app's hidden folder of the user's own Google Drive (scope `drive.appdata`
+only). Core: `packages/core/lib/src/sync/cloud.dart` (the format, over a
+small file interface) and `drive.dart` (Drive's REST API). App:
+`app/lib/drive_auth.dart` (Google sign-in: Play services on Android, the
+desktop loopback flow on Windows) and the Drive paths in `SyncService`,
+the Sync screen and the join screen.
+
+- Nothing readable reaches Drive: records use the same sealed, padded
+  blobs as the server; device names, removals and the keyslot are sealed
+  too. File names are `log.<random device id>.<n>` and the like.
+- Each device writes only its own files (a log of change batches, folded
+  into a snapshot every 40), so devices never overwrite each other.
+- Nothing in the folder is believed unless it opens with the vault key or
+  the sync key. Someone who gets into the Google account (or a bug in
+  another app) can delete the folder, which the app detects and offers to
+  upload again, or add junk, which is skipped; they cannot add a host,
+  replace the keyslot, remove a device or add one. This is the Drive side
+  of review finding S1: Drive has no tokens or pairing codes at all, so the
+  "any token can act as admin" hole doesn't exist there.
+- Removing a device writes a sealed marker: the removed device stops, the
+  others stop reading it, and the remover uploads its copy again. It is a
+  marker, not a lock: a removed device still holds the vault key, so a
+  stolen device needs a new vault key (S2, not built).
+- "Delete SSH Sync data from Google Drive" empties the folder.
+
+Tests: `packages/core/test/cloud_test.dart` (12 tests against an in-memory
+Drive behind the real REST calls, including planted files) and
+`app/test/drive_sync_test.dart` (two app instances: connect, join, remove,
+delete).
+
+To turn it on: the Google Cloud project, the OAuth clients and the
+repository variable `DRIVE_SYNC=on` in
+`store/CHECKLIST.md`, which need the Play app signing SHA-1 from the first
+upload. Not yet tried on a real phone or PC.
+
+Not started yet: first-run Pro onboarding, server finding S1 (signed admin
+actions, fix plan round 5), the remaining items under "Not built" below.
 
 ## Earlier status (2026-11-21)
  Phases 2–6 of `PLAN.md` were built in one pass, plus

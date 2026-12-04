@@ -103,13 +103,19 @@ jobs:
 
       - name: Test and build the bundle
         working-directory: app
+        env:
+          # Set the repository variable DRIVE_SYNC to "on" once the Google
+          # Cloud OAuth clients exist (store/CHECKLIST.md); until then the
+          # build doesn't offer Google Drive.
+          DRIVE_SYNC: ${{ vars.DRIVE_SYNC }}
         run: |
           flutter pub get
           flutter analyze
           flutter test
           flutter build appbundle --release \
             --build-name="$VERSION_NAME" --build-number="$VERSION_CODE" \
-            --dart-define=APP_VERSION="$VERSION_NAME" --dart-define=STORE=play
+            --dart-define=APP_VERSION="$VERSION_NAME" --dart-define=STORE=play \
+            --dart-define=DRIVE_SYNC="$DRIVE_SYNC"
 
       - name: Check the signature and the permissions
         run: |
