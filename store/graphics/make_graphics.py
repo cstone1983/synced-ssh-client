@@ -7,6 +7,10 @@ Needs Pillow. It rewrites:
   app/android/app/src/main/res/drawable/ic_launcher_background.xml
   app/windows/runner/resources/app_icon.ico
   store/graphics/icon-512.png, feature-graphic-1024x500.png
+and flattens store/graphics/screenshots/*.png to 24-bit (Play rejects alpha).
+The screenshots themselves come from app/test/store_screenshots_test.dart:
+  cd app && SCREENSHOTS=../store/graphics/screenshots flutter test test/store_screenshots_test.dart
+  cd .. && python3 store/graphics/make_graphics.py
 
 The design: a terminal prompt '>_' (green) inside two sync arrows (blue) on
 the app's dark ground. Colours match the app theme (app/lib/theme.dart).
@@ -173,6 +177,17 @@ def feature_graphic(path):
     bg.convert("RGB").save(path, optimize=True)
 
 
+def flatten_screenshots(folder="store/graphics/screenshots"):
+    if not os.path.isdir(folder):
+        return
+    for name in sorted(os.listdir(folder)):
+        if name.endswith(".png"):
+            path = os.path.join(folder, name)
+            img = Image.open(path)
+            if img.mode != "RGB":
+                img.convert("RGB").save(path, optimize=True)
+
+
 if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))
     os.chdir(os.path.join(here, "..", ".."))
@@ -180,4 +195,5 @@ if __name__ == "__main__":
     windows()
     save(full(0.80), 512, "store/graphics/icon-512.png")
     feature_graphic("store/graphics/feature-graphic-1024x500.png")
+    flatten_screenshots()
     print("done")
