@@ -18,6 +18,10 @@
          an update. SSH sessions cannot survive either, so the app never uses
          that, and drops the permission and the receiver. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
+    <!-- The camera plugin asks for these for video recording. The app only
+         scans a QR code, with no sound and no saved files. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
     <application
         android:label="SSH Sync"
         android:allowBackup="false"
