@@ -35,8 +35,19 @@ Done on branch `claude/project-thread-obg9gi`:
 Decided: the app is SSH Sync, package id `dev.sshsync.sshsync`. Waiting on the
 owner: Play Console account, upload key and secrets.
 
-Not started yet: Google Drive sync backend, Play Billing and the Pro gate,
-paywall and onboarding, the remaining items under "Not built" below.
+SSH Sync Pro (Play build only): Play Billing with monthly, yearly and
+lifetime plans, checked on the device; sync is gated behind Pro (connect,
+join, add device and the sync engine); a paywall screen with restore; a Pro
+row in Settings. Sideloaded and Windows builds stay fully unlocked. Tested
+with unit tests (core `pro_test.dart`) and widget tests of the gate
+(`app/test/pro_test.dart`); a real purchase needs the Play Console products
+and a closed-testing build. Prices, product ids, the verification choice
+and the Windows licence options are in `store/billing.md`.
+
+Decided: device names are encrypted on Google Drive.
+
+Not started yet: Google Drive sync backend, first-run Pro onboarding, the
+remaining items under "Not built" below.
 
 ## Earlier status (2026-11-21)
  Phases 2–6 of `PLAN.md` were built in one pass, plus
