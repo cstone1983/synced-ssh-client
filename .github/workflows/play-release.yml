@@ -1,0 +1,139 @@
+name: Play release
+
+# Builds the signed Android App Bundle (AAB) for Google Play.
+#
+# Runs on an android-v* tag on main (android-v1.2.3 -> versionName 1.2.3), or
+# by hand from the Actions tab. The bundle is signed with the *upload key*
+# from the repository secrets; Google re-signs it with the app signing key it
+# keeps (Play App Signing). Nothing is uploaded to Play: download the
+# sshsync-play-aab artifact and upload it in Play Console. See
+# docs/RELEASING.md for the secrets and the steps.
+#
+# This does not touch the ci.yml APK build or the app builder's sideload
+# build, which keep their own signing.
+
+on:
+  push:
+    tags: ["android-v*"]
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "versionName, like 1.2.3 (blank = the version in app/pubspec.yaml)"
+        required: false
+        default: ""
+
+concurrency:
+  group: play-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: "3.50.1"
+  BUNDLETOOL_VERSION: "1.18.1"
+
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the signing secrets are set
+        env:
+          KS: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -n "$KS" ] || missing="$missing ANDROID_UPLOAD_KEYSTORE_BASE64"
+          [ -n "$KS_PASS" ] || missing="$missing ANDROID_UPLOAD_KEYSTORE_PASSWORD"
+          [ -n "$KEY_ALIAS" ] || missing="$missing ANDROID_UPLOAD_KEY_ALIAS"
+          [ -n "$KEY_PASS" ] || missing="$missing ANDROID_UPLOAD_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing (see docs/RELEASING.md)"
+            exit 1
+          fi
+
+      - name: Work out the version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version_name }}
+        run: |
+          if [ "${GITHUB_REF#refs/tags/android-v}" != "$GITHUB_REF" ]; then
+            ver="${GITHUB_REF#refs/tags/android-v}"
+          elif [ -n "$INPUT_VERSION" ]; then
+            ver="$INPUT_VERSION"
+          else
+            ver="$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/p' app/pubspec.yaml)"
+          fi
+          echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' \
+            || { echo "::error::Version '$ver' is not like 1.2.3 or 1.2.3-beta1"; exit 1; }
+          # versionCode: minutes since 2026-01-01 UTC, plus 1000. It always
+          # grows, survives re-runs and renamed workflows, and stays far below
+          # Play's limit of 2,100,000,000 for thousands of years.
+          code=$(( $(date -u +%s) / 60 - 1767225600 / 60 + 1000 ))
+          echo "VERSION_NAME=$ver" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "versionName $ver, versionCode $code" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Write the upload key (deleted at the end of the job)
+        env:
+          KS: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          # key.properties is read by app/android/app/build.gradle.kts and is
+          # git-ignored. storeFile is resolved from app/android/.
+          {
+            echo "storeFile=$RUNNER_TEMP/upload.jks"
+            echo "storePassword=$KS_PASS"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASS"
+          } > app/android/key.properties
+
+      - name: Test and build the bundle
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+          flutter build appbundle --release \
+            --build-name="$VERSION_NAME" --build-number="$VERSION_CODE" \
+            --dart-define=APP_VERSION="$VERSION_NAME" --dart-define=STORE=play
+
+      - name: Check the signature and the permissions
+        run: |
+          aab=app/build/app/outputs/bundle/release/app-release.aab
+          certs="$(jarsigner -verify -verbose -certs "$aab")"
+          echo "$certs" | grep -q "jar verified" || { echo "::error::Bundle is not signed"; exit 1; }
+          if echo "$certs" | grep -q "CN=Android Debug"; then
+            echo "::error::Bundle is signed with a debug key, not the upload key"; exit 1
+          fi
+          curl -fsSL -o "$RUNNER_TEMP/bundletool.jar" \
+            "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar"
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle "$aab" > "$RUNNER_TEMP/manifest.xml"
+          python3 app/tool/check_permissions.py app/android/permissions-allowlist.txt < "$RUNNER_TEMP/manifest.xml"
+          grep -o 'targetSdkVersion="[0-9]*"' "$RUNNER_TEMP/manifest.xml" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -o 'package="[^"]*"' "$RUNNER_TEMP/manifest.xml" | head -1 | tee -a "$GITHUB_STEP_SUMMARY"
+          sha256sum "$aab" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks" app/android/key.properties
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sshsync-play-aab-${{ env.VERSION_NAME }}-${{ env.VERSION_CODE }}
+          path: app/build/app/outputs/bundle/release/app-release.aab
+          retention-days: 30
+          if-no-files-found: error

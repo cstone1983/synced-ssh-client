@@ -5,8 +5,69 @@ commit, because they share the core in `packages/`.
 
 ## Android
 
-The app builder (cstone1983/app-builder) builds the APK from `main` and
-publishes it to the Stone Apps catalog. Nothing to do in this repo.
+There are two Android builds, signed with different keys:
+
+- **Sideload APK.** The app builder (cstone1983/app-builder) builds the APK
+  from `main` and publishes it to the Stone Apps catalog with its own key.
+  Nothing to do in this repo.
+- **Google Play bundle (AAB).** `.github/workflows/play-release.yml` builds a
+  bundle signed with the Play *upload key*. Google keeps the real app signing
+  key (Play App Signing) and re-signs what you upload.
+
+The two keys differ, so a Play install and a sideloaded install of the same
+package id cannot update each other: uninstall one before installing the
+other (export an encrypted backup or sync first).
+
+### One-time setup: the upload key and the CI secrets
+
+1. Make the upload key on your own computer. Keep the file and the password
+   somewhere safe (a password manager); never commit them. If it is ever
+   lost, Play Console can reset an upload key, because Google holds the app
+   signing key.
+
+   ```
+   keytool -genkeypair -v -storetype PKCS12 -keystore sshsync-upload.jks \
+     -alias upload -keyalg RSA -keysize 4096 -validity 10000
+   ```
+
+   With a PKCS12 keystore the key password is the same as the store
+   password.
+
+2. Turn the file into one line of base64:
+
+   - Linux or macOS: `base64 -w0 sshsync-upload.jks > upload.b64`
+     (macOS: `base64 -i sshsync-upload.jks -o upload.b64`)
+   - Windows PowerShell:
+     `[Convert]::ToBase64String([IO.File]::ReadAllBytes("sshsync-upload.jks")) | Set-Content upload.b64`
+
+3. In GitHub: Settings > Secrets and variables > Actions > New repository
+   secret, add these four (names exactly as written):
+
+   | Secret | Value |
+   |---|---|
+   | `ANDROID_UPLOAD_KEYSTORE_BASE64` | the contents of `upload.b64` |
+   | `ANDROID_UPLOAD_KEYSTORE_PASSWORD` | the keystore password |
+   | `ANDROID_UPLOAD_KEY_ALIAS` | `upload` |
+   | `ANDROID_UPLOAD_KEY_PASSWORD` | the same password again |
+
+   Then delete `upload.b64`.
+
+### Making a Play build
+
+Either push a tag on `main` named `android-v` plus the version
+(`android-v0.2.0`), or run **Actions > Play release > Run workflow**. Without
+a tag the version comes from `version:` in `app/pubspec.yaml`.
+
+- `versionName` is the tag's version (or the input, or pubspec's).
+- `versionCode` is set automatically: minutes since 1 January 2026 plus
+  1000, so every build gets a higher number than the one before.
+
+The job fails if a secret is missing, if the bundle ends up signed with a
+debug key, or if the bundle asks for a permission that is not in
+`app/android/permissions-allowlist.txt`. When it passes, download the
+`sshsync-play-aab-…` artifact from the run and upload the `.aab` in Play
+Console (Testing > Closed testing > Create new release). The run's summary
+shows the package id, target SDK and the bundle's SHA-256.
 
 ## Windows
 

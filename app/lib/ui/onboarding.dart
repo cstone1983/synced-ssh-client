@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:flutter_zxing/scanner.dart' as zxing;
 import 'package:sshsync_core/sshsync_core.dart';
 
 import '../main.dart';
@@ -329,7 +329,11 @@ class _JoinScreenState extends State<JoinScreen> {
       });
 
   Future<void> _scan() async {
-    final text = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const _ScanScreen()));
+    // zxing-cpp on the device: no ML Kit, no Google Play services and no
+    // network, so scanning sends nothing anywhere.
+    final text = (await zxing.scanBarcode(context,
+            formats: {zxing.BarcodeFormat.qrCode}, hint: 'Scan the QR from Sync > Add device'))
+        ?.text;
     if (text == null || !mounted) return;
     final j = SyncService.parseInvite(text);
     if (j == null) return toast(context, 'That is not an SSH Sync enrollment code.');
@@ -532,24 +536,4 @@ class _JoinScreenState extends State<JoinScreen> {
       ),
     );
   }
-}
-
-class _ScanScreen extends StatefulWidget {
-  const _ScanScreen();
-  @override
-  State<_ScanScreen> createState() => _ScanScreenState();
-}
-
-class _ScanScreenState extends State<_ScanScreen> {
-  bool done = false;
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Scan enrollment QR')),
-        body: MobileScanner(onDetect: (capture) {
-          final v = capture.barcodes.isEmpty ? null : capture.barcodes.first.rawValue;
-          if (v == null || done) return;
-          done = true;
-          Navigator.pop(context, v);
-        }),
-      );
 }

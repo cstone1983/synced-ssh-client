@@ -27,6 +27,9 @@ class VaultScreen extends StatelessWidget {
                 IconButton(tooltip: 'Lock now', icon: const Icon(Icons.lock_outline), onPressed: app.lock),
               ]),
               floatingActionButton: FloatingActionButton.extended(
+                // Own tag: the hosts tab's button is in the tree at the same
+                // time (IndexedStack), and two default tags clash on push.
+                heroTag: 'vault-fab',
                 icon: const Icon(Icons.add),
                 label: const Text('Credential'),
                 onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const CredentialEditor())),

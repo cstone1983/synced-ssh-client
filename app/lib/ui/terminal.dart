@@ -78,6 +78,11 @@ class Terms {
 
 final _urlPattern = RegExp(r'''https?://[^\s<>"'`\])}]+''');
 
+/// Forces the touch layout (extra keys row) on or off. For the store
+/// screenshots, which are rendered on a desktop test host.
+@visibleForTesting
+bool? touchLayoutOverride;
+
 /// One terminal with its status banner and (on touch devices) extra keys.
 class TerminalPane extends StatefulWidget {
   final TerminalSession session;
@@ -98,7 +103,7 @@ class _TerminalPaneState extends State<TerminalPane> {
   double get _font => App.i.setting<double>('font_size');
   void _setFont(double v) => App.i.setSetting('font_size', v.clamp(8.0, 32.0));
 
-  bool get _touch => Platform.isAndroid;
+  bool get _touch => touchLayoutOverride ?? Platform.isAndroid;
 
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;

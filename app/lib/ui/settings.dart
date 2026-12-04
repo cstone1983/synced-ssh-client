@@ -201,9 +201,9 @@ class SettingsScreen extends StatelessWidget {
                           title: const Text('Battery optimisation'),
                           subtitle: Text(snap.data == true
                               ? 'Not restricted. Sessions are kept alive by a notification while open.'
-                              : 'Android may pause this app in the background and drop SSH sessions. Allow unrestricted battery use to keep them alive.'),
+                              : 'Android may pause this app in the background and drop SSH sessions. In the list that opens, set SSH Sync to not optimised (unrestricted).'),
                           isThreeLine: true,
-                          trailing: snap.data == true ? Icon(Icons.check_circle, color: scheme.primary) : TextButton(onPressed: SessionKeeper.requestBatteryExemption, child: const Text('Allow')),
+                          trailing: snap.data == true ? Icon(Icons.check_circle, color: scheme.primary) : TextButton(onPressed: SessionKeeper.requestBatteryExemption, child: const Text('Open settings')),
                         ),
                       ),
                     ],

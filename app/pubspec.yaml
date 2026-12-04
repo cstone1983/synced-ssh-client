@@ -19,7 +19,8 @@ dependencies:
   path_provider: ^2.1.6
   file_picker: ^13.4.0
   qr_flutter: ^4.1.0
-  mobile_scanner: ^7.5.0
+  # QR scanning with zxing-cpp: no ML Kit (which sends usage data to Google).
+  flutter_zxing: ^4.0.0
   flutter_foreground_task: ^11.0.3
   win32_registry: ^3.0.3
   url_launcher: ^6.3.0

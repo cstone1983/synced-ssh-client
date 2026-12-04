@@ -8,7 +8,9 @@ plugins {
 
 android {
     namespace = "dev.sshsync.sshsync"
-    compileSdk = flutter.compileSdkVersion
+    // Google Play requires new apps and updates to target API 36 (Android 16)
+    // from 31 August 2026.
+    compileSdk = maxOf(flutter.compileSdkVersion, 36)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -21,7 +23,7 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = maxOf(flutter.minSdkVersion, 28)
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 36
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
@@ -53,6 +55,14 @@ android {
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
+    }
+
+    // The release build's lint pass crashes inside lint itself while parsing
+    // the camera plugin's Java doc comments (NoSuchMethodError in
+    // JavaDocParser, a lint bug, not a finding). Keep lint out of the
+    // release build; run it on its own with `gradlew :app:lintRelease`.
+    lint {
+        checkReleaseBuilds = false
     }
 }
 

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SSH Sync privacy policy</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1>SSH Sync privacy policy</h1>
+<p class="muted">Effective 5 December 2026. Applies to the SSH Sync apps for Android and Windows.</p>
+
+<h2>The short version</h2>
+<p>SSH Sync does not collect your data. It has no account with us, no analytics, no advertising, no crash reporting and no tracking. We (the developer) never receive your hosts, usernames, passwords, keys or anything you type. When you turn on sync, your data is encrypted on your device before it leaves, and the place it is stored only ever holds ciphertext it cannot read.</p>
+
+<h2>What stays on your device</h2>
+<p>Your hosts, credentials, SSH keys, trusted host keys and settings are kept in an encrypted vault on your device. A random vault key encrypts the vault (XChaCha20-Poly1305); your master passphrase protects that key through Argon2id. If you turn on fingerprint unlock, a copy of the vault key is held by the Android Keystore and only released after a successful fingerprint check. Android cloud backup and device-to-device transfer are turned off for this app, so none of this is copied by Android itself.</p>
+
+<h2>What leaves your device, and where it goes</h2>
+<table>
+  <tr><th>When</th><th>What is sent</th><th>To whom</th></tr>
+  <tr><td>You connect to a host</td><td>The SSH connection, including the username and password or key you chose for that host, encrypted by the SSH protocol</td><td>The server you are connecting to, which you chose</td></tr>
+  <tr><td>Sync with your own SSH Sync server (optional)</td><td>Your vault records, encrypted on your device and padded so their size says little; a name and platform for each device (for example "Pixel 9", "android") so you can tell your devices apart; a random device token</td><td>The sync server you run and enter in the app. We do not operate it and cannot see it.</td></tr>
+  <tr><td>Sync through Google Drive (optional, when available)</td><td>The same encrypted records and device names, stored in the app's private folder in your own Google Drive, which other apps and you cannot browse</td><td>Google, as your storage provider, under Google's privacy policy. We do not receive it.</td></tr>
+  <tr><td>Buying SSH Sync Pro (when available)</td><td>Your payment is handled entirely by Google Play. The app only learns whether you own Pro.</td><td>Google Play</td></tr>
+  <tr><td>Windows only: checking for updates (can be turned off)</td><td>A request for the latest release</td><td>GitHub, which sees your IP address like any web request</td></tr>
+</table>
+<p>Your encrypted sync data can only be read with your vault key, which never leaves your devices unencrypted. The copy of your passphrase-protected key that sync stores is sealed again under a separate random sync key that is only passed between your own devices (by QR code), so whoever stores the data has nothing to guess your passphrase against.</p>
+
+<h2>Camera</h2>
+<p>The camera is used only to scan the QR code shown by your other device when you add it to sync. Images are decoded on the device and are not saved or sent anywhere.</p>
+
+<h2>What we do not do</h2>
+<ul>
+  <li>We do not sell, share or rent any data, because we do not have any.</li>
+  <li>We do not use advertising IDs, analytics or tracking SDKs.</li>
+  <li>We do not use your data to train AI models or for any profiling.</li>
+</ul>
+
+<h2>Deleting your data</h2>
+<p>Uninstalling the app deletes the vault from that device. Settings &gt; Erase this device does the same without uninstalling. Data on your own sync server is under your control. Data in Google Drive sync can be removed from inside the app, or by removing SSH Sync's access in your Google Account (Security &gt; Third-party apps), which also lets you delete its hidden app data from Google Drive's settings (Manage apps). Exported backup files are files you saved and can delete yourself.</p>
+
+<h2>Children</h2>
+<p>SSH Sync is a tool for managing servers and is not directed at children.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, the new version will be published at this address with a new effective date. A change that sends any new kind of data off your device will be described in the app's release notes.</p>
+
+<h2>Contact</h2>
+<p>Questions about privacy: <a href="mailto:stonec@gmail.com">stonec@gmail.com</a>, or open an issue at <a href="https://github.com/cstone1983/synced-ssh-client/issues">github.com/cstone1983/synced-ssh-client</a>.</p>
+</main>
+</body>
+</html>

@@ -89,6 +89,12 @@ jobs:
           flutter analyze
           flutter test
           flutter build apk --release
+      - name: Check the APK asks only for allowed permissions
+        run: |
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
+          "$aapt2" dump permissions app/build/app/outputs/flutter-apk/app-release.apk \
+            | python3 app/tool/check_permissions.py app/android/permissions-allowlist.txt
+          "$aapt2" dump badging app/build/app/outputs/flutter-apk/app-release.apk | grep -E "^(package|targetSdkVersion)"
       - uses: actions/upload-artifact@v4
         with:
           name: sshsync-android-apk

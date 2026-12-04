@@ -1,0 +1,61 @@
+# Data safety form answers
+
+Play Console > Policy > App content > Data safety. Answers for the app as
+built, and what changes when Drive sync and Pro ship. The reasoning uses
+Google's own definitions (Play Console Help, "Provide information for Google
+Play's Data safety section"); it is my reading of them, so check it against
+the form's help text as you go.
+
+## The definitions that decide it
+
+- "Collect" means transmitting data from the app off the device.
+- Data sent off the device "that is unreadable by you or anyone other than
+  the sender and recipient as a result of end-to-end encryption does not
+  need to be disclosed", provided no intermediary, including the developer,
+  can read it.
+- "Sharing" is transferring collected data to a third party; transfers the
+  user starts and reasonably expects (a user-initiated action) are excepted.
+- Apps that collect nothing still fill in the form and link a privacy policy;
+  the answers can say no data is collected or shared.
+
+## Why the answer is "no data collected"
+
+| What leaves the phone | Why it is not "collection" |
+|---|---|
+| SSH sessions (username, password or key, everything typed) | Sent only to the server the user chose to connect to, end-to-end encrypted by SSH between the app and that server. The developer never receives it. |
+| Sync records to a self-hosted server | End-to-end encrypted on the device (XChaCha20-Poly1305 with a key only the user's devices hold). The server is the user's own. |
+| Device name and platform to a self-hosted server | Sent to a server the user runs, for the user's own device list; never to the developer. |
+| Sync through Google Drive (when it ships) | Records are end-to-end encrypted as above, stored in the user's own Drive app folder. See the note on device names below. |
+| Google Play purchases (when Pro ships) | Payment details go from the user to Google Play directly; the app never accesses them. The app only checks whether Pro is owned, on the device. |
+| QR scan for adding a device | Decoded on the device with zxing-cpp; nothing is sent. (ML Kit, which reports usage metrics to Google, was removed for this reason.) |
+| Windows update check | Windows only; not part of the Android app. |
+
+## Form answers
+
+1. **Does your app collect or share any of the required user data types?** No.
+2. That ends the form. The store listing will show "No data collected" and
+   "No data shared with third parties".
+3. Privacy policy URL: https://cstone1983.github.io/synced-ssh-client/privacy.html
+
+If Play Console insists on the security questions anyway:
+- Is all user data encrypted in transit? Yes (SSH, HTTPS, and the
+  payloads are end-to-end encrypted besides).
+- Do you provide a way for users to request deletion? Yes: everything is
+  on the device or in storage the user controls; Settings > Erase this
+  device removes it, and the privacy policy says how to remove Drive data.
+
+## Before Drive sync ships: one decision
+
+The device list sent to the sync backend holds each device's name and
+platform in plain text (the self-hosted server does the same today). For a
+self-hosted server that is the user's own machine. In Google Drive's app
+folder, Google could read those two strings. That is arguably still not
+"collection" by the developer, but the clean answer is to encrypt the device
+list for the Drive backend too, so that Drive holds nothing but ciphertext.
+That is a change to what gets encrypted, so it is your call; I recommend it.
+
+## Re-check before each release
+
+Any new library, permission or network call can change these answers. The
+permission allowlist in CI catches new permissions; a new SDK needs a look
+at its own data disclosure page.
