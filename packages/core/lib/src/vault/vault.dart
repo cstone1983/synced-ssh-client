@@ -15,6 +15,15 @@ class KdfParams {
 
   /// Only for tests.
   static const fast = KdfParams(opsLimit: 1, memLimitBytes: 8 * 1024 * 1024);
+
+  /// The most a keyslot read from a file or the server may ask for. A
+  /// crafted backup could otherwise make the phone try to allocate
+  /// gigabytes, or spin for minutes, before the passphrase is even checked.
+  static const maxOps = 10, maxMemBytes = 256 * 1024 * 1024;
+  static const minMemBytes = 8 * 1024;
+
+  bool get withinLimits =>
+      opsLimit >= 1 && opsLimit <= maxOps && memLimitBytes >= minMemBytes && memLimitBytes <= maxMemBytes;
 }
 
 /// The master-passphrase-wrapped vault key. Safe to store in plaintext; it is
@@ -40,9 +49,11 @@ class Keyslot {
 
   static Keyslot fromJson(Map<String, dynamic> j) {
     if (j['v'] != 1) throw const FormatException('unsupported keyslot version');
+    final params = KdfParams(opsLimit: j['ops'] as int, memLimitBytes: j['mem'] as int);
+    if (!params.withinLimits) throw const FormatException('keyslot settings out of range');
     return Keyslot(
       j['vault_id'] as String,
-      KdfParams(opsLimit: j['ops'] as int, memLimitBytes: j['mem'] as int),
+      params,
       base64.decode(j['salt'] as String),
       base64.decode(j['wrapped'] as String),
     );

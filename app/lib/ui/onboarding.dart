@@ -498,7 +498,12 @@ class _JoinScreenState extends State<JoinScreen> {
                 if (widget.firstRun) ...[const SizedBox(height: 12), PassphraseField(pass)],
                 const SizedBox(height: 12),
                 TextField(controller: name, decoration: const InputDecoration(labelText: 'Name for this device')),
-                if (http) ...[
+                if (http && Platform.isAndroid) ...[
+                  const SizedBox(height: 12),
+                  const WarningBox('On Android, sync works only over HTTPS: Android blocks plain HTTP. '
+                      'Use the server\'s https:// address.'),
+                ],
+                if (http && !Platform.isAndroid) ...[
                   const SizedBox(height: 12),
                   WarningBox('Plain HTTP sends your device token unencrypted. Your vault contents stay encrypted, '
                       'but anyone on the network could use the token to read or overwrite the encrypted data. '

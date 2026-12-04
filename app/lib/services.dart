@@ -157,8 +157,11 @@ class App extends ChangeNotifier {
   }
 
   /// Erases everything on this device.
+  /// Erase this device: revokes it on the sync server (best effort), then
+  /// removes everything the app stores here, as uninstalling would.
   Future<void> resetDevice() async {
     sessions.closeAll();
+    if (sync.configured) await sync.disconnect();
     sync.onLock();
     vault.lock();
     await secure.clearBiometricKey();
@@ -356,8 +359,10 @@ class SyncService {
 
   Future<bool> syncNow() async => await engine?.syncOnce() ?? false;
 
+  /// Android blocks plain HTTP for apps without a cleartext config, so the
+  /// insecure LAN option exists only on desktop.
   String? checkUrl(String url, bool allowInsecure) =>
-      UrlPolicy.check(url, allowInsecureLan: allowInsecure);
+      UrlPolicy.check(url, allowInsecureLan: allowInsecure && !Platform.isAndroid);
 
   String get _platform =>
       Platform.isAndroid ? 'android' : Platform.isWindows ? 'windows' : Platform.isLinux ? 'linux' : 'other';
@@ -478,10 +483,16 @@ class SyncService {
   /// Stop syncing on this device. Local data stays.
   Future<void> disconnect({bool revokeSelf = true}) async {
     final id = config['device_id'] as String?;
-    if (revokeSelf && id != null) {
+    if (revokeSelf && id != null && url != null) {
+      // Revoke even when sync isn't running (locked, or Pro lapsed), and
+      // don't let an unreachable server hold up leaving.
+      var revoker = api;
+      final token = revoker == null ? await app.secure.read('sync_token') : null;
+      if (token != null) revoker = _api(url!, token, config['cert_pin'] as String?);
       try {
-        await api?.revokeDevice(id);
+        await revoker?.revokeDevice(id).timeout(const Duration(seconds: 8));
       } catch (_) {}
+      if (revoker != api) revoker?.close();
     }
     onLock();
     await app.secure.write('sync_token', null);

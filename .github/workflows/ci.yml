@@ -95,6 +95,8 @@ jobs:
           "$aapt2" dump permissions app/build/app/outputs/flutter-apk/app-release.apk \
             | python3 app/tool/check_permissions.py app/android/permissions-allowlist.txt
           "$aapt2" dump badging app/build/app/outputs/flutter-apk/app-release.apk | grep -E "^(package|targetSdkVersion)"
+          # Builds outside Play are "SSH Sync Dev", so they install next to the Play app.
+          "$aapt2" dump badging app/build/app/outputs/flutter-apk/app-release.apk | grep -q "^package: name='dev.sshsync.sshsync.dev'"
       - uses: actions/upload-artifact@v4
         with:
           name: sshsync-android-apk

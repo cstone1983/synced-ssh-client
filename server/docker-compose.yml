@@ -13,6 +13,9 @@ services:
       SSHSYNC_DB_PATH: /data/sshsync.db
       # Addresses of the reverse proxy as seen from inside the container
       # (usually the Docker bridge gateway). Empty = ignore X-Forwarded-For.
+      # Behind Traefik, Caddy or nginx, set this to the proxy's network (for
+      # example "172.18.0.0/16"), or every client shares the proxy's address
+      # and one busy device can rate-limit all the others.
       SSHSYNC_TRUSTED_PROXIES: ""
       SSHSYNC_RATE_LIMIT: "on"
       SSHSYNC_CODE_TTL_SECONDS: "600"

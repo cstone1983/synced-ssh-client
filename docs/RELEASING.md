@@ -7,16 +7,26 @@ commit, because they share the core in `packages/`.
 
 There are two Android builds, signed with different keys:
 
-- **Sideload APK.** The app builder (cstone1983/app-builder) builds the APK
-  from `main` and publishes it to the Stone Apps catalog with its own key.
-  Nothing to do in this repo.
-- **Google Play bundle (AAB).** `.github/workflows/play-release.yml` builds a
-  bundle signed with the Play *upload key*. Google keeps the real app signing
-  key (Play App Signing) and re-signs what you upload.
+- **Sideload APK, "SSH Sync Dev" (`dev.sshsync.sshsync.dev`).** The app
+  builder (cstone1983/app-builder) builds the APK from `main` and publishes
+  it to the Stone Apps catalog with its own key. Nothing to do in this repo.
+- **Google Play bundle (AAB), "SSH Sync" (`dev.sshsync.sshsync`).**
+  `.github/workflows/play-release.yml` builds a bundle signed with the Play
+  *upload key*. Google keeps the real app signing key (Play App Signing) and
+  re-signs what you upload.
 
-The two keys differ, so a Play install and a sideloaded install of the same
-package id cannot update each other: uninstall one before installing the
-other (export an encrypted backup or sync first).
+Only a build made with `--dart-define=STORE=play` gets the Play package id
+and name (see `app/android/app/build.gradle.kts`); every other Android build
+is SSH Sync Dev. The two are separate apps with separate data, so both can be
+installed on one phone. To move your hosts from one to the other, export an
+encrypted backup in one and import it in the other, or sync them.
+
+A sideloaded install made before this change used `dev.sshsync.sshsync`. The
+first SSH Sync Dev build installs as a new app next to it: move your data
+with a backup, then uninstall the old one.
+
+The Play build also leaves SSH Sync Pro switched off until the release
+workflow passes `--dart-define=PRO_ENFORCE=true`.
 
 ### One-time setup: the upload key and the CI secrets
 

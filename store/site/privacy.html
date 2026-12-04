@@ -15,7 +15,7 @@
 <p>SSH Sync does not collect your data. It has no account with us, no analytics, no advertising, no crash reporting and no tracking. We (the developer) never receive your hosts, usernames, passwords, keys or anything you type. When you turn on sync, your data is encrypted on your device before it leaves, and the place it is stored only ever holds ciphertext it cannot read.</p>
 
 <h2>What stays on your device</h2>
-<p>Your hosts, credentials, SSH keys, trusted host keys and settings are kept in an encrypted vault on your device. A random vault key encrypts the vault (XChaCha20-Poly1305); your master passphrase protects that key through Argon2id. If you turn on fingerprint unlock, a copy of the vault key is held by the Android Keystore and only released after a successful fingerprint check. Android cloud backup and device-to-device transfer are turned off for this app, so none of this is copied by Android itself.</p>
+<p>Your passwords, key passphrases and private SSH keys are kept in an encrypted vault on your device. A random vault key encrypts them (XChaCha20-Poly1305); your master passphrase protects that key through Argon2id. Your host list (names, addresses, usernames, notes), trusted host keys and settings are kept in the app's private storage, which Android protects from other apps; they are not yet encrypted with the vault key on the device. Whenever anything is synced, all of it is encrypted first. If you turn on fingerprint unlock, a copy of the vault key is held by the Android Keystore and only released after a successful fingerprint check. Android cloud backup and device-to-device transfer are turned off for this app, so none of this is copied by Android itself.</p>
 
 <h2>What leaves your device, and where it goes</h2>
 <table>
@@ -39,7 +39,7 @@
 </ul>
 
 <h2>Deleting your data</h2>
-<p>Uninstalling the app deletes the vault from that device. Settings &gt; Erase this device does the same without uninstalling. Data on your own sync server is under your control. Data in Google Drive sync can be removed from inside the app, or by removing SSH Sync's access in your Google Account (Security &gt; Third-party apps), which also lets you delete its hidden app data from Google Drive's settings (Manage apps). Exported backup files are files you saved and can delete yourself.</p>
+<p>Uninstalling the app deletes the vault from that device. Settings &gt; Erase this device does the same without uninstalling, and also removes the device from your sync server if it can reach it. Data on your own sync server is under your control. Data in Google Drive sync can be removed from inside the app, or by removing SSH Sync's access in your Google Account (Security &gt; Third-party apps), which also lets you delete its hidden app data from Google Drive's settings (Manage apps). Exported backup files are files you saved and can delete yourself.</p>
 
 <h2>Children</h2>
 <p>SSH Sync is a tool for managing servers and is not directed at children.</p>

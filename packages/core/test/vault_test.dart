@@ -101,4 +101,15 @@ void main() {
     expect(k1, isNot(k3));
     expect(k1.length, 32);
   });
+
+  test('a keyslot asking for too much memory or time is refused', () async {
+    final v = Vault(c);
+    final slot = await v.create('p', params: KdfParams.fast);
+    Map<String, dynamic> j() => slot.toJson();
+    expect(Keyslot.fromJson(j()).params.memLimitBytes, KdfParams.fast.memLimitBytes);
+    expect(() => Keyslot.fromJson(j()..['mem'] = 4 * 1024 * 1024 * 1024), throwsFormatException);
+    expect(() => Keyslot.fromJson(j()..['ops'] = 1000), throwsFormatException);
+    expect(() => Keyslot.fromJson(j()..['ops'] = 0), throwsFormatException);
+    expect(Keyslot.fromJson(j()..['mem'] = KdfParams.standard.memLimitBytes).params.opsLimit, 1);
+  });
 }
