@@ -14,7 +14,7 @@ void main() {
     });
 
     test('an active subscription grants Pro', () {
-      final e = Entitlement.fromPurchases(const [PurchaseRecord(sub, PurchaseStatus.purchased)], now);
+      final e = Entitlement.fromPurchases(const [PurchaseRecord(sub, PurchaseState.purchased)], now);
       expect(e.pro, isTrue);
       expect(e.productId, sub);
       expect(e.lifetime, isFalse);
@@ -22,8 +22,8 @@ void main() {
 
     test('lifetime outranks a subscription, in either order', () {
       for (final list in [
-        const [PurchaseRecord(sub, PurchaseStatus.purchased), PurchaseRecord(life, PurchaseStatus.purchased)],
-        const [PurchaseRecord(life, PurchaseStatus.purchased), PurchaseRecord(sub, PurchaseStatus.purchased)],
+        const [PurchaseRecord(sub, PurchaseState.purchased), PurchaseRecord(life, PurchaseState.purchased)],
+        const [PurchaseRecord(life, PurchaseState.purchased), PurchaseRecord(sub, PurchaseState.purchased)],
       ]) {
         final e = Entitlement.fromPurchases(list, now);
         expect(e.lifetime, isTrue);
@@ -31,29 +31,29 @@ void main() {
     });
 
     test('a pending purchase is not Pro yet', () {
-      final e = Entitlement.fromPurchases(const [PurchaseRecord(life, PurchaseStatus.pending)], now);
+      final e = Entitlement.fromPurchases(const [PurchaseRecord(life, PurchaseState.pending)], now);
       expect(e.pro, isFalse);
       expect(e.pending, isTrue);
     });
 
     test('pending next to an owned product shows as owned', () {
       final e = Entitlement.fromPurchases(
-          const [PurchaseRecord(sub, PurchaseStatus.purchased), PurchaseRecord(life, PurchaseStatus.pending)], now);
+          const [PurchaseRecord(sub, PurchaseState.purchased), PurchaseRecord(life, PurchaseState.pending)], now);
       expect(e.pro, isTrue);
       expect(e.pending, isFalse);
     });
 
     test('cancelled, failed and unknown products grant nothing', () {
       final e = Entitlement.fromPurchases(const [
-        PurchaseRecord(sub, PurchaseStatus.cancelled),
-        PurchaseRecord(life, PurchaseStatus.error),
-        PurchaseRecord('some_other_app_item', PurchaseStatus.purchased),
+        PurchaseRecord(sub, PurchaseState.cancelled),
+        PurchaseRecord(life, PurchaseState.error),
+        PurchaseRecord('some_other_app_item', PurchaseState.purchased),
       ], now);
       expect(e.pro, isFalse);
     });
 
     test('round-trips through encode and decode', () {
-      final e = Entitlement.fromPurchases(const [PurchaseRecord(sub, PurchaseStatus.purchased)], now);
+      final e = Entitlement.fromPurchases(const [PurchaseRecord(sub, PurchaseState.purchased)], now);
       final d = Entitlement.decode(e.encode());
       expect(d.pro, isTrue);
       expect(d.productId, sub);
@@ -84,14 +84,14 @@ void main() {
 
     test('a subscriber is unlocked', () {
       final gate = ProGate(enforced: true);
-      gate.update(Entitlement.fromPurchases(const [PurchaseRecord(sub, PurchaseStatus.purchased)], now));
+      gate.update(Entitlement.fromPurchases(const [PurchaseRecord(sub, PurchaseState.purchased)], now));
       expect(gate.allows(ProFeature.sync, now), isTrue);
     });
 
     test('a subscription keeps working offline for the grace period, then lapses', () {
       final gate = ProGate(
           enforced: true,
-          cached: Entitlement.fromPurchases(const [PurchaseRecord(sub, PurchaseStatus.purchased)], now));
+          cached: Entitlement.fromPurchases(const [PurchaseRecord(sub, PurchaseState.purchased)], now));
       expect(gate.isPro(now.add(ProGate.offlineGrace)), isTrue);
       expect(gate.isPro(now.add(ProGate.offlineGrace + const Duration(minutes: 1))), isFalse);
     });
@@ -99,7 +99,7 @@ void main() {
     test('lifetime never lapses offline', () {
       final gate = ProGate(
           enforced: true,
-          cached: Entitlement.fromPurchases(const [PurchaseRecord(life, PurchaseStatus.purchased)], now));
+          cached: Entitlement.fromPurchases(const [PurchaseRecord(life, PurchaseState.purchased)], now));
       expect(gate.isPro(now.add(const Duration(days: 3650))), isTrue);
     });
 
@@ -110,7 +110,7 @@ void main() {
 
     test('an expired subscription (store stops reporting it) locks again', () {
       final gate = ProGate(enforced: true);
-      gate.update(Entitlement.fromPurchases(const [PurchaseRecord(sub, PurchaseStatus.purchased)], now));
+      gate.update(Entitlement.fromPurchases(const [PurchaseRecord(sub, PurchaseState.purchased)], now));
       final changed = gate.update(Entitlement.fromPurchases(const [], now.add(const Duration(days: 31))));
       expect(changed, isTrue);
       expect(gate.isPro(now.add(const Duration(days: 31))), isFalse);
@@ -118,7 +118,7 @@ void main() {
 
     test('update reports no change when nothing changed', () {
       final gate = ProGate(enforced: true);
-      final e = Entitlement.fromPurchases(const [PurchaseRecord(sub, PurchaseStatus.purchased)], now);
+      final e = Entitlement.fromPurchases(const [PurchaseRecord(sub, PurchaseState.purchased)], now);
       expect(gate.update(e), isTrue);
       expect(gate.update(e), isFalse);
     });

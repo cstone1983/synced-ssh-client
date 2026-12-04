@@ -6,11 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
 import '../platform.dart';
+import '../pro.dart';
 import '../services.dart';
 import '../theme.dart';
 import '../updater.dart';
 import 'dialogs.dart';
 import 'onboarding.dart';
+import 'pro.dart';
 import 'update.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -205,6 +207,18 @@ class SettingsScreen extends StatelessWidget {
                           isThreeLine: true,
                           trailing: snap.data == true ? Icon(Icons.check_circle, color: scheme.primary) : TextButton(onPressed: SessionKeeper.requestBatteryExemption, child: const Text('Open settings')),
                         ),
+                      ),
+                    ],
+                    if (ProService.sells) ...[
+                      section('SSH Sync Pro'),
+                      ListTile(
+                        leading: Icon(Icons.workspace_premium_outlined, color: app.pro.isPro ? scheme.primary : null),
+                        title: Text(app.pro.isPro ? 'Pro is on' : 'Get SSH Sync Pro'),
+                        subtitle: Text(app.pro.isPro
+                            ? (app.pro.entitlement.lifetime ? 'Lifetime' : 'Subscription through Google Play')
+                            : 'Sync between devices, and everything added to Pro later'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ProScreen())),
                       ),
                     ],
                     section('Sync'),

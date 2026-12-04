@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
 import 'platform.dart';
+import 'pro.dart';
 
 enum BioUnlock { unlocked, failed, reset }
 
@@ -20,6 +21,8 @@ class App extends ChangeNotifier {
   final SessionManager sessions;
   final secure = SecureStore();
   late final SyncService sync = SyncService(this);
+  late final ProService pro = ProService(store.kvGet, store.kvSet)
+    ..onEntitlementChanged = () => sync.onEntitlementChanged();
 
   /// Sessions that were open when the app last stopped unexpectedly.
   int interruptedSessions = 0;
@@ -49,6 +52,8 @@ class App extends ChangeNotifier {
     Directory(dir).createSync(recursive: true);
     final store = Store.open('$dir/sshsync.db', vault);
     final app = i = App._(crypto, vault, store, SessionManager(store, prompts));
+    app.pro.addListener(app.touch);
+    unawaited(app.pro.start());
     if (Platform.isWindows) {
       // Windows Hello unlock was removed: drop any key an earlier build left.
       await app.secure.clearBiometricKey();
@@ -300,8 +305,11 @@ class SyncService {
     await app.secure.write('sync_token', token);
   }
 
+  /// Sync is SSH Sync Pro in the Play build.
+  bool get allowed => app.pro.allows(ProFeature.sync);
+
   Future<void> onUnlock() async {
-    if (!configured || engine != null) return;
+    if (!configured || engine != null || !allowed) return;
     final token = await app.secure.read('sync_token');
     final pending = await app.secure.read('sync_token_pending');
     final sk = await app.secure.read('sync_key');
@@ -320,6 +328,16 @@ class SyncService {
     api?.close();
     engine = null;
     api = null;
+  }
+
+  /// Pro turned on or off: start or stop the engine to match.
+  void onEntitlementChanged() {
+    if (allowed) {
+      onUnlock();
+    } else {
+      onLock();
+    }
+    app.touch();
   }
 
   void restart() {

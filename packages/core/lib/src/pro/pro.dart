@@ -45,7 +45,7 @@ enum ProPlan { monthly, yearly, lifetime }
 /// One purchase as the store reports it.
 class PurchaseRecord {
   final String productId;
-  final PurchaseStatus status;
+  final PurchaseState status;
 
   /// Whether the app has acknowledged it to Play. Play refunds a purchase
   /// that is not acknowledged within three days.
@@ -54,7 +54,7 @@ class PurchaseRecord {
   const PurchaseRecord(this.productId, this.status, {this.acknowledged = true});
 }
 
-enum PurchaseStatus { purchased, pending, cancelled, error }
+enum PurchaseState { purchased, pending, cancelled, error }
 
 /// Whether this user has Pro, and why.
 class Entitlement {
@@ -88,11 +88,11 @@ class Entitlement {
         continue;
       }
       switch (p.status) {
-        case PurchaseStatus.purchased:
+        case PurchaseState.purchased:
           if (product != ProCatalog.lifetimeId) product = p.productId;
-        case PurchaseStatus.pending:
+        case PurchaseState.pending:
           pending = true;
-        case PurchaseStatus.cancelled || PurchaseStatus.error:
+        case PurchaseState.cancelled || PurchaseState.error:
           break;
       }
     }
