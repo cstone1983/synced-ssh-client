@@ -225,9 +225,12 @@ class SessionKeeper {
     }
   }
 
+  /// Opens Android's battery optimisation list, where the user can set this
+  /// app to unrestricted. Google Play restricts the permission that would let
+  /// the app show the one-tap exemption dialog, so the app does not hold it.
   static Future<void> requestBatteryExemption() async {
     try {
-      await FlutterForegroundTask.requestIgnoreBatteryOptimization();
+      await FlutterForegroundTask.openIgnoreBatteryOptimizationSettings();
     } catch (_) {}
   }
 }
