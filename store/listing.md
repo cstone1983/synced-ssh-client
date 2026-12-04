@@ -12,12 +12,11 @@ app actually does.
 ## App name (30 characters, Play's limit)
 
 ```
-SSH Sync: Encrypted SSH Client
+SSH Sync
 ```
 
-The app is called SSH Sync (decided). The words after the colon are a draft
-store title for search; the bare `SSH Sync` (8) also works. The name on the
-phone's home screen stays "SSH Sync" either way.
+Decided. A longer title such as "SSH Sync: Encrypted SSH Client" (30) can help
+search and can be changed in the Play Console at any time.
 
 ## Short description (75 characters)
 

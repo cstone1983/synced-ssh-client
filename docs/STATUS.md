@@ -32,8 +32,8 @@ Done on branch `claude/project-thread-obg9gi`:
   real screens with demo data (`app/test/store_screenshots_test.dart`,
   `store/graphics/make_graphics.py`).
 
-Waiting on the owner: final package id and store name, Play Console account,
-upload key and secrets, privacy policy contact email.
+Decided: the app is SSH Sync, package id `dev.sshsync.sshsync`. Waiting on the
+owner: Play Console account, upload key and secrets.
 
 Not started yet: Google Drive sync backend, Play Billing and the Pro gate,
 paywall and onboarding, the remaining items under "Not built" below.

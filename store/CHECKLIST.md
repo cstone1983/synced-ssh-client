@@ -3,13 +3,10 @@
 Everything here is yours to do; the code, CI and documents are ready in the
 open pull request. Rough times in brackets.
 
-## 1. Decide the package id (2 min)
+## 1. Name and package id (decided)
 
-The name is decided: SSH Sync. Still to answer: the package id,
-`dev.sshsync.sshsync` (current) or `com.stoneyshome.sshsync`, and whether the
-store title is the bare "SSH Sync" or "SSH Sync: Encrypted SSH Client". The
-package id can never change after the first upload. If it changes, I update
-the build before you run step 5.
+App name and store title: **SSH Sync**. Package id: **`dev.sshsync.sshsync`**
+(it can never change after the first upload).
 
 ## 2. Create the Play Console developer account (20 min, then Google's wait)
 
@@ -35,10 +32,8 @@ keystore file and password in your password manager.
 
 ## 4. Merge the pull request and publish the privacy policy (5 min)
 
-1. Give me the contact email for the privacy policy (or edit
-   `store/site/privacy.html` yourself: replace `CONTACT_EMAIL`, twice). The
-   site job refuses to publish while the placeholder is there.
-2. Merge the PR into `main`.
+1. The privacy policy's contact email is filled in.
+2. The PR is merged into `main`.
 3. Settings > Pages > Build and deployment > Source: **GitHub Actions**.
    Then Actions > Store site > Run workflow. The policy appears at
    https://cstone1983.github.io/synced-ssh-client/privacy.html
