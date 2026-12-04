@@ -9,14 +9,15 @@ upload (the app as it is today). **v2** replaces it once Google Drive sync and
 SSH Sync Pro are in the build, because a listing may only describe what the
 app actually does.
 
-## App name (24 characters)
+## App name (30 characters, Play's limit)
 
 ```
-SSH Sync: SSH & Terminal
+SSH Sync: Encrypted SSH Client
 ```
 
-Shorter alternative if you prefer the bare name: `SSH Sync` (8). The name
-on the phone's home screen stays "SSH Sync" either way.
+The app is called SSH Sync (decided). The words after the colon are a draft
+store title for search; the bare `SSH Sync` (8) also works. The name on the
+phone's home screen stays "SSH Sync" either way.
 
 ## Short description (75 characters)
 

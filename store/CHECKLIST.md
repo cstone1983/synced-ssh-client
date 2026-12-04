@@ -3,12 +3,13 @@
 Everything here is yours to do; the code, CI and documents are ready in the
 open pull request. Rough times in brackets.
 
-## 1. Decide the name and package id (2 min)
+## 1. Decide the package id (2 min)
 
-Reply in the task: package id `dev.sshsync.sshsync` or
-`com.stoneyshome.sshsync`, and whether the store name is
-"SSH Sync: SSH & Terminal". The package id can never change after the first
-upload. If it changes, I update the build before you run step 5.
+The name is decided: SSH Sync. Still to answer: the package id,
+`dev.sshsync.sshsync` (current) or `com.stoneyshome.sshsync`, and whether the
+store title is the bare "SSH Sync" or "SSH Sync: Encrypted SSH Client". The
+package id can never change after the first upload. If it changes, I update
+the build before you run step 5.
 
 ## 2. Create the Play Console developer account (20 min, then Google's wait)
 
