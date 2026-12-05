@@ -7,6 +7,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -57,6 +58,45 @@ void main() {
 
 Finder inDialog(String label) => find.descendant(of: find.byType(Dialog), matching: find.text(label));
 Finder keyCap(String label) => find.byWidgetPredicate((w) => w is KeyCap && w.label == label);
+
+/// The keys row scrolls and builds only the keys near the screen, so a key
+/// far along the row exists only once the row is scrolled to it, the way a
+/// person would swipe the row.
+Future<bool> revealKey(String label) async {
+  if (keyCap(label).hitTestable().evaluate().isNotEmpty) return true;
+  final row = find.descendant(of: find.byType(ExtraKeys), matching: find.byType(Scrollable));
+  if (row.evaluate().isEmpty) return false;
+  for (final delta in [120.0, -120.0]) {
+    try {
+      await T.scrollUntilVisible(keyCap(label).hitTestable(), delta, scrollable: row.first, maxScrolls: 15);
+      await pump();
+      if (keyCap(label).hitTestable().evaluate().isNotEmpty) return true;
+    } catch (_) {}
+  }
+  return keyCap(label).hitTestable().evaluate().isNotEmpty;
+}
+
+/// Top level, so the worker isolate gets only the key and the passphrase.
+Future<KeyInfo> importInIsolate(String pem, String pass) => Isolate.run(() => Keys.import(pem, passphrase: pass));
+
+Future<void> pressKey(String label, {int settleMs = 250}) async {
+  await revealKey(label);
+  await tap(keyCap(label), settleMs: settleMs);
+}
+
+/// Gets the shell back to its prompt, whatever the step before left running.
+Future<void> freshPrompt(TerminalSession s) async {
+  Terms.of(s).send('\x03');
+  await pump(const Duration(milliseconds: 300));
+  try {
+    await run(s, 'true', timeout: const Duration(seconds: 8));
+  } catch (_) {
+    Terms.of(s).send('\x03\x04');
+    await settle(800);
+    Terms.of(s).send('\x03');
+    await run(s, 'true', timeout: const Duration(seconds: 8));
+  }
+}
 
 Future<void> tapDialog(String label, {int settleMs = 600}) => tap(inDialog(label), settleMs: settleMs);
 
@@ -373,7 +413,7 @@ Future<void> terminalAndKeys() async {
   const ready = ['Connect the saved host (password from the vault)'];
   TerminalSession s() => current!;
 
-  Future<void> key(String label, {int settleMs = 250}) => tap(keyCap(label), settleMs: settleMs);
+  Future<void> key(String label, {int settleMs = 250}) => pressKey(label, settleMs: settleMs);
 
   await step('Keys row', 'Every key is on screen and big enough to hit', () async {
     await nav('Sessions');
@@ -383,9 +423,19 @@ Future<void> terminalAndKeys() async {
       sent.add(d);
       send(d);
     };
-    for (final k in ['Paste', 'Esc', 'Ctrl', 'Alt', 'Tab', '^C', '/', '|', '~', '-', 'Home', 'End', 'PgUp', 'PgDn', '←', '↑', '↓', '→']) {
-      check(keyCap(k).evaluate().isNotEmpty, 'key $k is missing');
+    // What shows without swiping, then every key, swiping the row as needed.
+    final all = ['Paste', 'Esc', 'Ctrl', 'Alt', 'Tab', '^C', '/', '|', '~', '-', 'Home', 'End', 'PgUp', 'PgDn', '←', '↑', '↓', '→'];
+    final first = [for (final k in all) if (keyCap(k).hitTestable().evaluate().isNotEmpty) k];
+    note('without swiping the keys row shows: ${first.join(' ')} (screen ${T.view.physicalSize.width ~/ T.view.devicePixelRatio} dp wide)');
+    for (final k in ['Paste', '←', '↑', '↓', '→']) {
+      check(first.contains(k), 'key $k is not on screen without swiping the row');
     }
+    final missing = <String>[];
+    for (final k in all) {
+      if (!await revealKey(k)) missing.add(k);
+    }
+    check(missing.isEmpty, 'keys not found even after swiping the row: ${missing.join(' ')}');
+    await revealKey('Paste');
     for (final k in ['←', '↑', '↓', '→', 'Ctrl', 'Esc']) {
       final size = T.getSize(keyCap(k));
       if (size.height < 44 || size.width < 40) note('key $k is ${size.width.round()}x${size.height.round()} dp (under 44 dp is hard to hit)');
@@ -394,6 +444,7 @@ Future<void> terminalAndKeys() async {
   }, needs: ready);
 
   await step('Keys row', '^C stops a running command', () async {
+    await freshPrompt(s());
     await typeLine(s(), 'sleep 300');
     await settle(600);
     await key('^C');
@@ -402,6 +453,7 @@ Future<void> terminalAndKeys() async {
   }, needs: ready);
 
   await step('Keys row', 'Sticky Ctrl, then a letter (Ctrl+L clears)', () async {
+    await freshPrompt(s());
     await typeLine(s(), 'echo BEFORE-CLEAR');
     await waitScreen(s(), 'BEFORE-CLEAR');
     await key('Ctrl');
@@ -415,6 +467,7 @@ Future<void> terminalAndKeys() async {
   }, needs: ready);
 
   await step('Keys row', 'Tab completes, ↑ recalls the last command', () async {
+    await freshPrompt(s());
     await run(s(), 'mkdir -p ~/deepdive-completion-dir');
     await type(s(), 'cd ~/deepdive-compl');
     await key('Tab', settleMs: 800);
@@ -427,6 +480,7 @@ Future<void> terminalAndKeys() async {
   }, needs: ready);
 
   await step('Keys row', 'Ctrl and Alt with arrows send the right codes', () async {
+    await freshPrompt(s());
     // cat -v shows what the keys row sends, as the server receives it.
     await typeLine(s(), 'cat -v');
     await settle(600);
@@ -456,6 +510,7 @@ Future<void> terminalAndKeys() async {
   }, needs: ready);
 
   await step('Keys row', 'Holding an arrow repeats it', () async {
+    await freshPrompt(s());
     await typeLine(s(), 'cat -v');
     await settle(600);
     sent.clear();
@@ -482,6 +537,7 @@ Future<void> terminalAndKeys() async {
   }, needs: ready);
 
   await step('Keys row', 'Typing through the keyboard (as Gboard sends it)', () async {
+    await freshPrompt(s());
     await T.tap(find.byType(TerminalView).first);
     await settle(500);
     check(T.testTextInput.hasAnyClients, 'tapping the terminal did not open the keyboard');
@@ -516,6 +572,7 @@ Future<void> terminalAndKeys() async {
   }, needs: ready);
 
   await step('Keys row', 'A hardware keyboard works (adb key events)', () async {
+    await freshPrompt(s());
     term(s()).focus.requestFocus();
     await settle(300);
     await adbShell('input text "echo%sHW-KEYS-OK"');
@@ -538,16 +595,18 @@ Future<void> paste() async {
   TerminalSession s() => current!;
 
   await step('Paste', 'One line pastes from the keys row', () async {
+    await freshPrompt(s());
     await Clipboard.setData(const ClipboardData(text: 'echo PASTE-SINGLE-\$((3*3))'));
-    await tap(keyCap('Paste'), settleMs: 600);
+    await pressKey('Paste', settleMs: 600);
     check(find.byType(Dialog).evaluate().isEmpty, 'a single line asked before pasting');
     await enterKey(s());
     await waitScreen(s(), RegExp(r'^PASTE-SINGLE-9\s*$', multiLine: true));
   }, needs: ready);
 
   await step('Paste', 'Several lines ask first, and say what will happen', () async {
+    await freshPrompt(s());
     await Clipboard.setData(const ClipboardData(text: 'echo PASTE-ONE\necho PASTE-TWO\n'));
-    await tap(keyCap('Paste'), settleMs: 800);
+    await pressKey('Paste', settleMs: 800);
     await waitFor(find.textContaining('Paste 2 lines'));
     await shot('multi-line paste question');
     await tapDialog('Paste', settleMs: 1500);
@@ -570,8 +629,9 @@ Future<void> paste() async {
   }, needs: ready);
 
   await step('Paste', '"As one line" joins a wrapped command', () async {
+    await freshPrompt(s());
     await Clipboard.setData(const ClipboardData(text: 'echo JOINED \\\n  ONE \\\n  LINE'));
-    await tap(keyCap('Paste'), settleMs: 800);
+    await pressKey('Paste', settleMs: 800);
     await waitFor(inDialog('As one line'));
     await tapDialog('As one line');
     await enterKey(s());
@@ -579,16 +639,18 @@ Future<void> paste() async {
   }, needs: ready);
 
   await step('Paste', 'Cancel pastes nothing', () async {
+    await freshPrompt(s());
     await Clipboard.setData(const ClipboardData(text: 'echo SHOULD-NOT\necho APPEAR'));
-    await tap(keyCap('Paste'), settleMs: 800);
+    await pressKey('Paste', settleMs: 800);
     await tapDialog('Cancel');
     await settle(800);
     check(!screen(s()).contains('SHOULD-NOT'), 'Cancel still pasted');
   }, needs: ready);
 
   await step('Paste', 'Hidden characters are removed and reported', () async {
+    await freshPrompt(s());
     await Clipboard.setData(const ClipboardData(text: 'echo HID\x1b[31mDEN\x07'));
-    await tap(keyCap('Paste'), settleMs: 300);
+    await pressKey('Paste', settleMs: 300);
     final msg = await waitSnack('hidden character');
     note('message: $msg');
     await shot('hidden characters message');
@@ -597,7 +659,7 @@ Future<void> paste() async {
     await clearSnacks();
     // A zero-width space is invisible too, and breaks a command silently.
     await Clipboard.setData(const ClipboardData(text: 'echo ZW​CHECK'));
-    await tap(keyCap('Paste'), settleMs: 600);
+    await pressKey('Paste', settleMs: 600);
     await enterKey(s());
     await settle(600);
     final out = await run(s(), 'history 2 | head -1 | od -c | grep -c 342 || true');
@@ -608,16 +670,18 @@ Future<void> paste() async {
   }, needs: ready);
 
   await step('Paste', 'A long paste arrives whole', () async {
+    await freshPrompt(s());
     final long = List.generate(4000, (i) => String.fromCharCode(97 + i % 26)).join();
     await Clipboard.setData(ClipboardData(text: 'echo $long | wc -c'));
-    await tap(keyCap('Paste'), settleMs: 800);
+    await pressKey('Paste', settleMs: 800);
     await enterKey(s());
     await waitScreen(s(), RegExp(r'^4001\s*$', multiLine: true), timeout: const Duration(seconds: 30));
   }, needs: ready);
 
   await step('Paste', '"Don\'t ask" is remembered for this host', () async {
+    await freshPrompt(s());
     await Clipboard.setData(const ClipboardData(text: 'echo DONTASK-A\necho DONTASK-B'));
-    await tap(keyCap('Paste'), settleMs: 800);
+    await pressKey('Paste', settleMs: 800);
     await tap(find.textContaining("Don't ask"));
     await tapDialog('Paste', settleMs: 800);
     await enterKey(s());
@@ -655,9 +719,18 @@ Future<void> tabsAndLock() async {
     await tap(find.descendant(of: find.byType(ListView), matching: find.text(first.title)).first);
     check(currentSession.value == first.id, 'tapping the first tab did not switch to it');
     await shot('two tabs');
-    await tap(tip('Close ${second.title}'));
+    if (first.title == second.title) {
+      note('both tabs on one host carry the same name ("${first.title}"), so they look alike in the tab strip');
+    }
+    // The close buttons come in tab order; close the second tab's own.
+    final closes = find.byTooltip('Close ${second.title}');
+    final i = app.sessions.sessions.indexOf(second);
+    await waitFor(closes);
+    final which = closes.evaluate().length > i && i >= 0 ? closes.at(i) : closes.last;
+    await tap(which);
     await tapDialog('Disconnect');
     await waitUntil(() => !app.sessions.sessions.contains(second), 'the second tab to close');
+    check(app.sessions.sessions.contains(first), 'closing the second tab closed the first one too');
   }, needs: ready);
 
   await step('Lock', 'Lock with a session open, then unlock', () async {
@@ -845,12 +918,26 @@ Future<void> keys() async {
     await waitFor(find.text('Key passphrase'));
     await enter(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'wrong-pass');
     await tapDialog('OK', settleMs: 2500);
-    await waitSnack('Wrong passphrase for that key.');
+    await waitUntil(() => snack() != null, 'a message after the wrong passphrase', timeout: const Duration(seconds: 30));
+    final wrongMsg = snack();
+    if (wrongMsg != 'Wrong passphrase for that key.') {
+      // What the app's own key code says, with and without a worker isolate.
+      String how(Object e) => e is KeyImportException ? 'KeyImportException("${e.message}", wrongPassphrase: ${e.wrongPassphrase})' : '${e.runtimeType}';
+      var direct = 'imported', viaIsolate = 'imported';
+      try { Keys.import(pem, passphrase: 'wrong-pass'); } catch (e) { direct = how(e); }
+      try { await importInIsolate(pem, 'wrong-pass'); } catch (e) { viaIsolate = how(e); }
+      note('a wrong key passphrase showed "$wrongMsg" instead of "Wrong passphrase for that key." '
+          '(the key code alone says $direct; run in a worker isolate it says $viaIsolate)');
+    }
     await clearSnacks();
     await tap(find.text('Paste key'), settleMs: 600);
+    await waitFor(find.text('Key passphrase'));
     await enter(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'Key-Pass-456');
     await tapDialog('OK', settleMs: 2500);
-    await waitFor(find.text('Copy public key'), timeout: const Duration(seconds: 30));
+    await waitUntil(() => find.text('Copy public key').evaluate().isNotEmpty || snack() != null,
+        'the key to load with the right passphrase', timeout: const Duration(seconds: 30));
+    check(find.text('Copy public key').evaluate().isNotEmpty, 'the right passphrase did not load the key: the app said "${snack()}"');
+    check(wrongMsg == 'Wrong passphrase for that key.', 'a wrong key passphrase showed "$wrongMsg" instead of saying the passphrase is wrong');
     await shot('pasted key');
     await tap(find.widgetWithText(FilledButton, 'Save'));
     await waitFor(find.text('Pasted key'));
@@ -893,7 +980,7 @@ Future<void> jumpAndForward() async {
     check(out.contains('INNER'), 'did not land on the inner host: $out');
     await shot('inner host terminal');
     await closeAllSessions();
-  }, needs: ready);
+  }, needs: [...ready, 'Paste a key with a passphrase (wrong, then right)']);
 
   await step('Port forward', 'A local forward reaches a web server on the host', () async {
     final h = hostNamed('Test box')!;
@@ -1120,7 +1207,10 @@ Future<void> syncDeepDive() async {
   }, needs: ready);
 
   await step('Sync', 'Connect with the server\'s code', () async {
-    final code = (await control('/bootstrap-code'))['code'] as String;
+    // The code the server prints at its first start lasts 10 minutes and the
+    // test reaches this point later than that, so make a fresh one the way
+    // the setup guide says (sshsync enroll-code on the server).
+    final code = (await control('/enroll-code'))['code'] as String;
     await enterField('One-time enrollment code', code);
     await enrollSlot();
     await tap(find.widgetWithText(FilledButton, 'Connect'), settleMs: 300);

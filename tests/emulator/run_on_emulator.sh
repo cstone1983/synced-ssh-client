@@ -21,6 +21,9 @@ adb -s "$dev" shell input keyevent KEYCODE_WAKEUP
 adb -s "$dev" shell wm dismiss-keyguard || true
 adb -s "$dev" shell settings put system accelerometer_rotation 0
 adb -s "$dev" shell settings put system user_rotation 0
+# The emulator's own launcher sometimes stops answering on slow CI; its
+# "isn't responding" box would sit over the app. Hide those boxes.
+adb -s "$dev" shell settings put global hide_error_dialogs 1 || true
 adb -s "$dev" logcat -c || true
 
 cd "$repo/app"
