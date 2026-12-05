@@ -84,6 +84,25 @@ repository variable `DRIVE_SYNC=on` in
 `store/CHECKLIST.md`, which need the Play app signing SHA-1 from the first
 upload. Not yet tried on a real phone or PC.
 
+### Earlier blockers, built (December 5)
+
+- **Sessions after a swipe-away (Android).** The Flutter engine, which holds
+  every SSH socket, now belongs to the process (FlutterEngineCache) instead
+  of the Activity, so swiping the app out of recents no longer closes the
+  sessions. With no session open it is released as before. Needs a phone
+  test (MANUAL_TESTS.md, Background and reconnect).
+- **RSA 4096 generation.** Android's own generator makes the key in a second
+  or two; the numbers are checked in Dart before use, and the pure-Dart
+  generator remains the fallback (and the Windows path, a few seconds on a
+  PC). Ed25519 stays the main button.
+- **A server restored from an older backup.** The server reports its latest
+  change number and whether it still has the newest record the device
+  knows (`went_back` on `/v1/pull`). A device that finds it gone back reads
+  everything again and uploads what the server lost, with no conflicts of
+  its own, and the Sync screen says so for a week. This also catches the
+  case where other devices pushed past its old cursor first. Needs the
+  updated server.
+
 Not started yet: first-run Pro onboarding, server finding S1 (signed admin
 actions, fix plan round 5), the remaining items under "Not built" below.
 
@@ -117,10 +136,10 @@ Total: 110 core tests, 51 server tests, 2 app tests.
 - Anything Windows-specific at run time: idle and Win+L auto-lock, the
   built-in updater, DPAPI storage, PuTTY
   registry import, the installer.
-- Whether sessions survive swiping the app out of recents on Android. The
-  service keeps the process alive, but Android may still destroy the Flutter
-  engine with the Activity. If it does, the fix is a cached engine owned by
-  the Application; the app tells you on next start if sessions were cut off.
+- Whether sessions survive swiping the app out of recents on Android, now
+  that the engine is cached (built December 5). Some phone makers kill the
+  whole process anyway; the app tells you on next start if sessions were
+  cut off.
 - Argon2id unlock time on your phone (expected well under a second).
 
 ## Deviations from the plan
@@ -159,9 +178,6 @@ Total: 110 core tests, 51 server tests, 2 app tests.
 - **Windows clipboard-history exclusion.** Copied secrets are cleared after
   30 seconds on both platforms and flagged sensitive on Android; they can
   still land in Windows clipboard history (Win+V) if you have it turned on.
-- **Detecting a server restored from an older backup.** A device whose cursor
-  is ahead of the restored server would miss changes until you disconnect and
-  reconnect it.
 - **Secure memory for keys.** Keys are zeroed on lock but held in ordinary
   Dart memory while unlocked, not in libsodium's guarded allocations.
 - **Automated UI tests** beyond two smoke tests.
@@ -173,7 +189,8 @@ Total: 110 core tests, 51 server tests, 2 app tests.
 - `xterm` 4.0.0 is unmaintained upstream (see PLAN 1.7). It works on Flutter
   3.50 today. The terminal is isolated in `app/lib/ui/terminal.dart` if it
   needs replacing.
-- RSA-4096 generation is pure Dart and slow on phones (tens of seconds).
+- RSA-4096 generation without Android's native generator (Windows, or if
+  it fails) is pure Dart: a few seconds on a PC.
 - The CI APK (and the app builder's sideload build) keep their own signing;
   the Play bundle is signed with the upload key from secrets.
 - The first Linux run asks for a keyring password; that is the desktop

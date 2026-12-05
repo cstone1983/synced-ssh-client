@@ -37,7 +37,9 @@ logic; this covers what only a device can show. Tick each box per platform.
 ## Background and reconnect (Android)
 - [ ] With a session open, a notification "1 SSH session active" appears; "Disconnect all" works.
 - [ ] Press Home, wait 10 minutes with the screen off, return: the session is still alive (`date` responds).
-- [ ] Swipe the app away from recents: note whether the session survives (see STATUS.md).
+- [ ] With a session open, swipe the app away from recents. The notification stays. Tap it (or open the app): the same session is there, still connected (`date` responds), and the vault is locked or not as auto-lock says.
+- [ ] With no session open, swipe the app away, open it: it starts fresh, on the unlock screen.
+- [ ] After a swipe-away with a session open, the vault, credential and add-device screens still block screenshots.
 - [ ] Turn off Wi-Fi: the session shows a disconnected banner with Reconnect. With "Reconnect automatically" on, it retries with growing delays.
 
 ## Port forwarding
@@ -46,6 +48,7 @@ logic; this covers what only a device can show. Tick each box per platform.
 
 ## Vault
 - [ ] Import an OpenSSH key (encrypted and not) and a PuTTY `.ppk`; copy/export the public key.
+- [ ] Android: "RSA 4096 (older servers)" makes a key in a few seconds, and a server accepts it (`ssh-copy-id`, then log in).
 - [ ] Auto-lock: set 1 minute, background the app for 2 minutes: locked on return, sessions still running.
 - [ ] Biometric unlock on Android (fingerprint). Windows: there is no Windows Hello switch in Settings or on the unlock screen.
 - [ ] Android fingerprint, every unlock: turn it on (it asks once), lock, unlock: asked. Background past auto-lock and come back five times: asked every time, never unlocked silently. Repeat with an SSH session open (the foreground service keeps the app alive).
@@ -68,6 +71,7 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] `http://` to a public address is refused; `http://` to a LAN address needs the explicit switch and shows a permanent warning.
 - [ ] Revoke B from A: B shows "revoked", keeps its data, and stops syncing.
 - [ ] Change the passphrase on A; after B syncs, B unlocks with the new one only.
+- [ ] Restored server: back up the server database, add a host on A and sync, then restore the backup (server/README.md). A's next sync says the server went back to an older copy, and B then gets A's host.
 
 ## Google Drive sync (after the Google Cloud setup in store/CHECKLIST.md)
 - [ ] Phone A: Sync > Use Google Drive > pick an account. It connects; Sync shows "Google Drive" and Up to date.

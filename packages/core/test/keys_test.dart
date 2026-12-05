@@ -2,8 +2,10 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:pointycastle/export.dart' hide State, Padding;
 import 'package:sshsync_core/src/crypto/sodium_crypto.dart';
 import 'package:sshsync_core/src/keys/keys.dart';
 import 'package:test/test.dart';
@@ -173,6 +175,43 @@ void main() {
       final l = run('ssh-keygen', ['-lf', pub]).split(' ');
       expect(l[0], '2048');
       expect(l[1], k.fingerprint);
+    });
+
+    test('rsa from numbers made elsewhere is checked, then works', () {
+      final gen = RSAKeyGenerator()
+        ..init(ParametersWithRandom(
+            RSAKeyGeneratorParameters(BigInt.from(65537), 2048, 64),
+            FortunaRandom()..seed(KeyParameter(Uint8List.fromList(List.generate(32, (i) => i * 7 + 1))))));
+      final k = gen.generateKeyPair().privateKey;
+      Uint8List bytes(BigInt v) {
+        // Java's BigInteger.toByteArray adds a leading zero byte for a set
+        // top bit; mimic that to make sure it is accepted.
+        final hex = v.toRadixString(16);
+        final h = hex.length.isOdd ? '0$hex' : hex;
+        final out = [for (var i = 0; i < h.length; i += 2) int.parse(h.substring(i, i + 2), radix: 16)];
+        return Uint8List.fromList(out[0] >= 0x80 ? [0, ...out] : out);
+      }
+
+      KeyInfo build({BigInt? d, BigInt? q, int bits = 2048}) => Keys.rsaFromParts(
+          bits: bits,
+          n: bytes(k.modulus!),
+          e: bytes(k.publicExponent!),
+          d: bytes(d ?? k.privateExponent!),
+          p: bytes(k.p!),
+          q: bytes(q ?? k.q!),
+          comment: 'phone key');
+
+      final info = build();
+      expect(info.type, 'ssh-rsa');
+      expect(info.publicLine, endsWith(' phone key'));
+      expect(SSHKeyPair.fromPem(info.privatePem).single.name, 'ssh-rsa');
+
+      expect(() => build(d: k.privateExponent! + BigInt.two), throwsArgumentError);
+      expect(() => build(q: k.q! + BigInt.two), throwsArgumentError);
+      expect(() => build(bits: 4096), throwsArgumentError);
+
+      if (!hasKeygen) return;
+      expect(keygenPublicOf(info.privatePem), info.publicLine);
     });
   });
 
