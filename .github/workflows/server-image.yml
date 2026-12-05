@@ -1,0 +1,72 @@
+name: Server image
+
+# Publishes the ready-made sync server image to GitHub Container Registry as
+# ghcr.io/cstone1983/sshsync-server (amd64 and arm64, so it runs on a
+# Raspberry Pi too). The setup guide (store/site/server.html) and
+# server/deploy/*.yml use it.
+#
+# It never runs on an ordinary push or merge. Start it by pushing a
+# server-v* tag on main (for example server-v0.1.0), or from the Actions tab
+# with "Run workflow". See docs/RELEASING.md.
+#
+# The first publish creates the package as private. Make it public once:
+# github.com/cstone1983?tab=packages > sshsync-server > Package settings >
+# Change visibility > Public.
+
+on:
+  push:
+    tags: ["server-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: server-image
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/cstone1983/sshsync-server
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Only from main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Publish only commits that are on main"; exit 1
+          fi
+      - name: Tags
+        id: tags
+        run: |
+          tags="$IMAGE:latest,$IMAGE:sha-${GITHUB_SHA::7}"
+          if [[ "$GITHUB_REF" == refs/tags/server-v* ]]; then
+            v="${GITHUB_REF#refs/tags/server-v}"
+            if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Tag must look like server-v1.2.3"; exit 1
+            fi
+            tags="$tags,$IMAGE:$v,$IMAGE:${v%.*}"
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: server
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.title=SSH Sync server
+            org.opencontainers.image.description=Self-hosted sync server for SSH Sync. Stores only data encrypted on your devices.
+            org.opencontainers.image.revision=${{ github.sha }}

@@ -122,3 +122,23 @@ pre-release.
 If a release build fails, fix it on `main`, delete the tag
 (`git push origin :refs/tags/windows-v0.1.0` and `git tag -d windows-v0.1.0`)
 and tag again.
+
+## Sync server image
+
+The setup guide (`store/site/server.html`) and `server/deploy/*.yml` use the
+ready-made image `ghcr.io/cstone1983/sshsync-server`, built for amd64 and arm64
+by `.github/workflows/server-image.yml`. It never runs on a push or a merge.
+
+- **Release:** push a `server-v1.2.3` tag on a commit that is on `main`. The
+  image gets the tags `latest`, `1.2.3`, `1.2` and `sha-<commit>`.
+- **Or** run the workflow from the Actions tab ("Run workflow" on `main`):
+  that publishes `latest` and `sha-<commit>` only.
+
+The first publish creates the package as **private**. Make it public once, or
+nobody can pull it: github.com/cstone1983?tab=packages > sshsync-server >
+Package settings > Change visibility > Public. Then check that
+`docker pull ghcr.io/cstone1983/sshsync-server:latest` works on a machine that
+is not signed in to GitHub.
+
+Server changes that need a database migration should say so in the release
+notes, because people update with `docker compose pull`.
