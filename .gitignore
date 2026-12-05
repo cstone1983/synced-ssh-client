@@ -15,3 +15,6 @@ __pycache__/
 *.jks
 *.keystore
 key.properties
+
+# Emulator test output (tests/emulator)
+tests/emulator/out/

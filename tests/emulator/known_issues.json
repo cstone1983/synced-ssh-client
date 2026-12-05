@@ -1,0 +1,4 @@
+{
+  "_comment": "Steps that fail because of a known app bug, not because of the test. Each one stays visible in the summary as a known issue; the check fails only on new failures. Remove an entry once its fix is merged.",
+  "issues": {}
+}
