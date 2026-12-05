@@ -4,7 +4,6 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
 import '../drive_auth.dart';
-import '../main.dart';
 import '../platform.dart';
 import '../services.dart';
 import '../theme.dart';
@@ -470,8 +469,7 @@ class InviteScreen extends StatefulWidget {
 class _InviteScreenState extends State<InviteScreen> {
   late final invite = App.i.sync.invite();
   @override
-  Widget build(BuildContext context) => Secure(
-        child: Scaffold(
+  Widget build(BuildContext context) => Scaffold(
           appBar: AppBar(title: const Text('Add device')),
           body: FutureBuilder(
             future: invite,
@@ -529,8 +527,7 @@ class _InviteScreenState extends State<InviteScreen> {
               ]);
             },
           ),
-        ),
-      );
+        );
 
   Widget _kv(BuildContext context, String k, String v) => Padding(
         padding: const EdgeInsets.only(bottom: 10),

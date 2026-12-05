@@ -7,7 +7,6 @@ import 'package:sshsync_core/sshsync_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../drive_auth.dart';
-import '../main.dart';
 import '../services.dart';
 import '../theme.dart';
 import 'dialogs.dart';
@@ -179,8 +178,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final strength = passphraseStrength(p1.text);
     const labels = ['Too short or weak', 'Fair', 'Good', 'Strong'];
     final colors = [t.colorScheme.error, t.colorScheme.tertiary, t.colorScheme.secondary, t.colorScheme.primary];
-    return Secure(
-      child: _Frame([
+    return _Frame([
         _logo(context),
         Text('Create your vault', style: t.textTheme.headlineSmall, textAlign: TextAlign.center),
         const SizedBox(height: 8),
@@ -231,8 +229,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       builder: (_) => App.i.sync.allowed ? const JoinScreen(firstRun: true, drive: true) : const ProScreen(reason: ProFeature.sync))),
           child: const Text('I already have a vault on another device'),
         ),
-      ]),
-    );
+      ]);
   }
 }
 
@@ -501,8 +498,7 @@ class _JoinScreenState extends State<JoinScreen> {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final http = url.text.trim().toLowerCase().startsWith('http://');
-    return Secure(
-      child: Scaffold(
+    return Scaffold(
         appBar: AppBar(
             title: Text(widget.firstRun
                 ? 'Join existing vault'
@@ -659,7 +655,6 @@ class _JoinScreenState extends State<JoinScreen> {
             ),
           ),
         ]),
-      ),
-    );
+      );
   }
 }
