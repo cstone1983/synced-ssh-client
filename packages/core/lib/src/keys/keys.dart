@@ -80,6 +80,45 @@ class Keys {
     return describe(pem);
   }
 
+  /// Builds an RSA key from numbers made elsewhere (Android's native
+  /// generator, which is far faster than pure Dart on a phone). The numbers
+  /// are big-endian unsigned bytes. They are checked before use: the right
+  /// size, n = p*q, e*d = 1 modulo lcm(p-1, q-1), and a test round trip.
+  /// Throws [ArgumentError] if any check fails.
+  static KeyInfo rsaFromParts(
+      {required int bits,
+      required Uint8List n,
+      required Uint8List e,
+      required Uint8List d,
+      required Uint8List p,
+      required Uint8List q,
+      String comment = ''}) {
+    BigInt big(Uint8List b) =>
+        b.fold(BigInt.zero, (v, x) => (v << 8) | BigInt.from(x));
+    final bn = big(n), be = big(e), bd = big(d), bp = big(p), bq = big(q);
+    final one = BigInt.one;
+    if (bn.bitLength != bits ||
+        bp * bq != bn ||
+        bp == bq ||
+        be < BigInt.from(3) ||
+        be.isEven ||
+        bp.bitLength < bits ~/ 2 - 8 ||
+        bq.bitLength < bits ~/ 2 - 8) {
+      throw ArgumentError('not a valid RSA key');
+    }
+    final p1 = bp - one, q1 = bq - one;
+    final lcm = p1 * q1 ~/ p1.gcd(q1);
+    if ((be * bd) % lcm != one) throw ArgumentError('not a valid RSA key');
+    final m = BigInt.parse('5fc6d4a3b2e1f0', radix: 16) + bn ~/ BigInt.from(7);
+    if (m.modPow(be, bn).modPow(bd, bn) != m) {
+      throw ArgumentError('not a valid RSA key');
+    }
+    final pem = OpenSSHRsaKeyPair(
+            bn, be, bd, bq.modInverse(bp), bp, bq, _cleanComment(comment))
+        .toPem();
+    return describe(pem);
+  }
+
   /// True for an encrypted OpenSSH PEM, an encrypted legacy PEM, or a PPK
   /// whose `Encryption` is not `none`. False for anything unrecognised.
   static bool needsPassphrase(String text) {

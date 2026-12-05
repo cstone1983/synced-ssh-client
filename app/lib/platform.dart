@@ -43,6 +43,29 @@ class Native {
     } catch (_) {}
   }
 
+  /// Android: keep the app's engine, and so its open SSH sessions, when the
+  /// app is swiped out of recents. Off again once no session is open.
+  static Future<void> keepEngine(bool on) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _ch.invokeMethod('keepEngine', on);
+    } catch (_) {}
+  }
+
+  /// Android: an RSA key made by the platform's native crypto, as its
+  /// numbers (big-endian): n, e, d, p, q. Null elsewhere or on failure, and
+  /// the caller falls back to the slower pure-Dart generator.
+  static Future<Map<String, Uint8List>?> generateRsa(int bits) async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final m = await _ch.invokeMapMethod<String, Uint8List>('generateRsa', bits)
+          .timeout(const Duration(minutes: 2));
+      return m;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Copies a secret. On Android 13+ it is flagged sensitive so the system
   /// does not preview it. Cleared after 30 seconds if still on the clipboard.
   /// On Android the app clears it itself, even from the background, where
@@ -165,6 +188,7 @@ class SessionKeeper {
 
   static Future<void> update(int sessions) async {
     if (!Platform.isAndroid) return;
+    await Native.keepEngine(sessions > 0);
     try {
       if (sessions == 0) {
         if (_running) {
