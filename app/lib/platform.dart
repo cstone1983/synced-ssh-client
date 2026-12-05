@@ -45,15 +45,16 @@ class Native {
 
   /// Copies a secret. On Android 13+ it is flagged sensitive so the system
   /// does not preview it. Cleared after 30 seconds if still on the clipboard.
+  /// On Android the app clears it itself, even from the background, where
+  /// it may no longer read the clipboard to check.
   static Future<void> copySecret(String text) async {
-    var done = false;
     if (Platform.isAndroid) {
       try {
         await _ch.invokeMethod('copySensitive', text);
-        done = true;
+        return;
       } catch (_) {}
     }
-    if (!done) await Clipboard.setData(ClipboardData(text: text));
+    await Clipboard.setData(ClipboardData(text: text));
     Timer(const Duration(seconds: 30), () async {
       final cur = await Clipboard.getData(Clipboard.kTextPlain);
       if (cur?.text == text) await Clipboard.setData(const ClipboardData(text: ''));

@@ -112,9 +112,12 @@ jobs:
           flutter pub get
           flutter analyze
           flutter test
+          # PRO_ENFORCE=false: sync is free until Drive sync and the Pro
+          # products are ready. Set it to true in the release that sells Pro.
           flutter build appbundle --release \
             --build-name="$VERSION_NAME" --build-number="$VERSION_CODE" \
             --dart-define=APP_VERSION="$VERSION_NAME" --dart-define=STORE=play \
+            --dart-define=PRO_ENFORCE=false \
             --dart-define=DRIVE_SYNC="$DRIVE_SYNC"
 
       - name: Check the signature and the permissions
@@ -131,6 +134,8 @@ jobs:
           python3 app/tool/check_permissions.py app/android/permissions-allowlist.txt < "$RUNNER_TEMP/manifest.xml"
           grep -o 'targetSdkVersion="[0-9]*"' "$RUNNER_TEMP/manifest.xml" | tee -a "$GITHUB_STEP_SUMMARY"
           grep -o 'package="[^"]*"' "$RUNNER_TEMP/manifest.xml" | head -1 | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q 'package="dev.sshsync.sshsync"' "$RUNNER_TEMP/manifest.xml" \
+            || { echo "::error::Bundle is not dev.sshsync.sshsync (was STORE=play passed?)"; exit 1; }
           sha256sum "$aab" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Remove the key from the runner
