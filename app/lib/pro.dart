@@ -8,7 +8,8 @@ import 'package:sshsync_core/sshsync_core.dart';
 
 /// SSH Sync Pro through Google Play Billing.
 ///
-/// Only the Play build sells Pro (built with `--dart-define=STORE=play`).
+/// Only the Play build sells Pro (built with `--dart-define=STORE=play`
+/// and `--dart-define=PRO_ENFORCE=true`).
 /// Sideloaded and Windows builds have no store, so [ProGate] unlocks
 /// everything there and nothing here talks to Play.
 ///
@@ -19,8 +20,13 @@ class ProService extends ChangeNotifier {
   static const _store = String.fromEnvironment('STORE');
   static const _cacheKey = 'pro_entitlement';
 
+  /// Pro is switched off in the first Play uploads: sync is free while the
+  /// Pro products don't exist yet and Drive sync isn't built. The release
+  /// workflow passes `--dart-define=PRO_ENFORCE=true` once it should sell.
+  static const _enforce = bool.fromEnvironment('PRO_ENFORCE');
+
   /// Whether this build sells Pro.
-  static bool get sells => _store == 'play' && !kIsWeb && Platform.isAndroid;
+  static bool get sells => _store == 'play' && _enforce && !kIsWeb && Platform.isAndroid;
 
   /// Lets tests run the gate as the Play build does.
   @visibleForTesting

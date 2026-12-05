@@ -377,8 +377,15 @@ class Store {
   List<RecState> exportAll() =>
       [for (final r in db.select('SELECT * FROM records')) _row(r).state];
 
+  /// Deletes everything and leaves no trace on disk: VACUUM rewrites the
+  /// file without the freed pages, and the checkpoint empties the WAL
+  /// journal, which would otherwise still hold the deleted rows.
   void wipe() {
     db.execute('DELETE FROM records; DELETE FROM kv;');
+    db.execute('VACUUM;');
+    try {
+      db.execute('PRAGMA wal_checkpoint(TRUNCATE);');
+    } catch (_) {}
     _notify();
   }
 }

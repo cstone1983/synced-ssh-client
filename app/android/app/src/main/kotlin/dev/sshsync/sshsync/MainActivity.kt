@@ -81,7 +81,7 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(null)
                 }
                 // Copies text flagged as sensitive so Android 13+ does not
-                // show it in the clipboard preview.
+                // show it in the clipboard preview, and clears it after 30 s.
                 "copySensitive" -> {
                     val clip = ClipData.newPlainText("secret", call.arguments as String)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -94,8 +94,10 @@ class MainActivity : FlutterFragmentActivity() {
                             )
                         }
                     }
-                    (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                        .setPrimaryClip(clip)
+                    val text = call.arguments as String
+                    SecretClipboard.cancel()
+                    SecretClipboard.manager(this).setPrimaryClip(clip)
+                    SecretClipboard.clearLater(applicationContext, text, 30_000L)
                     result.success(null)
                 }
                 // RSA key generation with the platform's native crypto
@@ -155,5 +157,49 @@ class MainActivity : FlutterFragmentActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+    }
+}
+
+// Clears a copied secret after a delay without reading the clipboard first:
+// from the background Android 10+ won't let the app read it, so a
+// read-then-clear never cleared anything once you switched apps to paste.
+// If something else is copied meanwhile and we can see it, keep it. Kept
+// per process (not per Activity), like the engine, so a swipe-away doesn't
+// cancel it or leave it tied to a destroyed Activity.
+private object SecretClipboard {
+    private val handler = Handler(Looper.getMainLooper())
+    private var pendingClear: Runnable? = null
+    private var listener: ClipboardManager.OnPrimaryClipChangedListener? = null
+    private var cm: ClipboardManager? = null
+
+    fun manager(context: Context) =
+        context.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+
+    fun cancel() {
+        pendingClear?.let { handler.removeCallbacks(it) }
+        pendingClear = null
+        listener?.let { cm?.removePrimaryClipChangedListener(it) }
+        listener = null
+    }
+
+    fun clearLater(context: Context, secret: String, delayMs: Long) {
+        val m = manager(context)
+        cm = m
+        val l = ClipboardManager.OnPrimaryClipChangedListener {
+            val now = try { m.primaryClip?.getItemAt(0)?.text?.toString() } catch (e: Exception) { null }
+            if (now != null && now != secret) cancel()
+        }
+        listener = l
+        m.addPrimaryClipChangedListener(l)
+        val clear = Runnable {
+            cancel()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                m.clearPrimaryClip()
+            } else {
+                m.setPrimaryClip(ClipData.newPlainText("", ""))
+            }
+        }
+        pendingClear = clear
+        handler.postDelayed(clear, delayMs)
     }
 }

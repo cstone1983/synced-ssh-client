@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -5,6 +6,18 @@ plugins {
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// The Play build (flutter build ... --dart-define=STORE=play) keeps the
+// published id. Every other Android build, such as the sideloaded one from
+// the home app store, is "SSH Sync Dev" with its own id, so both can be
+// installed on one phone. Flutter hands the dart-defines to Gradle base64
+// encoded and comma separated.
+val dartDefines = (project.findProperty("dart-defines") as String?)
+    ?.split(",")
+    ?.filter { it.isNotEmpty() }
+    ?.map { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }
+    ?: emptyList()
+val playBuild = "STORE=play" in dartDefines
 
 android {
     namespace = "dev.sshsync.sshsync"
@@ -19,7 +32,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.sshsync.sshsync"
+        applicationId = if (playBuild) "dev.sshsync.sshsync" else "dev.sshsync.sshsync.dev"
+        manifestPlaceholders["appLabel"] = if (playBuild) "SSH Sync" else "SSH Sync Dev"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = maxOf(flutter.minSdkVersion, 28)

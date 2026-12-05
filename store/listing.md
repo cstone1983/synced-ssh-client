@@ -29,14 +29,15 @@ Private SSH client with keys, port forwards, jump hosts and encrypted sync.
 ```
 SSH Sync is a fast, private SSH client for your phone, built for people who look after their own servers, homelabs and Raspberry Pis.
 
-No account, no ads, no analytics, no tracking. Your hosts and keys live in an encrypted vault on your device, and if you sync them, they are encrypted before they leave it.
+No account, no ads, no analytics, no tracking. Your passwords and keys live in an encrypted vault on your device, and if you sync, everything is encrypted before it leaves it.
 
 TERMINAL THAT WORKS ON A PHONE
 • Full-colour terminal for htop, vim, tmux and friends
-• Extra keys row: Ctrl, Alt, Esc, Tab, arrows, Home/End, PgUp/PgDn
-• Several sessions as tabs; sessions stay connected in the background
-• Reconnect with one tap, or automatically when the network comes back
-• Pinch to zoom, tap links to open them, copy and paste
+• Extra keys row: Paste, Ctrl, Alt, Esc, Tab, ^C, Home/End, PgUp/PgDn, and arrows that repeat while held
+• Safe paste: multi-line pastes ask first, hidden control characters are removed
+• Several sessions as tabs
+• Reconnect with one tap
+• Pinch to zoom, tap links to open them, long-press to copy and paste
 
 KEYS AND SECURITY
 • Generate Ed25519 and RSA keys, and install a key on a server in one step
