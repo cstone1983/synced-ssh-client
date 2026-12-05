@@ -120,12 +120,25 @@ class _CredentialEditorState extends State<CredentialEditor> {
     setState(() => busy = true);
     try {
       final comment = '${user.text.trim().isEmpty ? 'sshsync' : user.text.trim()}@sshsync';
-      _setKey(rsa ? await Keys.generateRsa(bits: 4096, comment: comment) : Keys.generateEd25519(app.crypto, comment: comment));
+      _setKey(rsa ? await _rsa(comment) : Keys.generateEd25519(app.crypto, comment: comment));
     } catch (_) {
       if (mounted) toast(context, 'Key generation failed.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  /// RSA 4096: Android's native generator when it is there (a second or
+  /// two), otherwise pure Dart off the UI thread.
+  Future<KeyInfo> _rsa(String comment) async {
+    final n = await Native.generateRsa(4096);
+    if (n != null) {
+      try {
+        return Keys.rsaFromParts(
+            bits: 4096, n: n['n']!, e: n['e']!, d: n['d']!, p: n['p']!, q: n['q']!, comment: comment);
+      } catch (_) {}
+    }
+    return Keys.generateRsa(bits: 4096, comment: comment);
   }
 
   Future<void> _import({String? pasted}) async {
@@ -310,7 +323,7 @@ class _CredentialEditorState extends State<CredentialEditor> {
                   const SizedBox(height: 12),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     FilledButton.tonalIcon(onPressed: busy ? null : () => _generate(false), icon: const Icon(Icons.auto_awesome), label: const Text('Generate Ed25519')),
-                    OutlinedButton(onPressed: busy ? null : () => _generate(true), child: const Text('Generate RSA 4096')),
+                    OutlinedButton(onPressed: busy ? null : () => _generate(true), child: const Text('RSA 4096 (older servers)')),
                     OutlinedButton.icon(onPressed: busy ? null : _import, icon: const Icon(Icons.file_open_outlined), label: const Text('Import file')),
                     OutlinedButton.icon(
                       onPressed: busy
@@ -328,7 +341,7 @@ class _CredentialEditorState extends State<CredentialEditor> {
                       label: const Text('Paste key'),
                     ),
                   ]),
-                  if (busy) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Working… RSA 4096 can take up to a minute on a phone.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12))),
+                  if (busy) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Generating the key…', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12))),
                 ] else ...[
                   Card(
                     child: Padding(

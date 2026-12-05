@@ -5,6 +5,8 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PersistableBundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -12,6 +14,11 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
+import java.math.BigInteger
+import java.security.KeyPairGenerator
+import java.security.SecureRandom
+import java.security.interfaces.RSAPrivateCrtKey
+import java.security.spec.RSAKeyGenParameterSpec
 
 // FlutterFragmentActivity is required by the biometric prompt.
 //
@@ -90,6 +97,32 @@ class MainActivity : FlutterFragmentActivity() {
                     (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                         .setPrimaryClip(clip)
                     result.success(null)
+                }
+                // RSA key generation with the platform's native crypto
+                // (BoringSSL), which takes a second or two where pure Dart
+                // takes up to a minute on a phone. Runs off the main thread.
+                // The key never leaves the process; Dart checks the numbers.
+                "generateRsa" -> {
+                    val bits = call.arguments as Int
+                    val main = Handler(Looper.getMainLooper())
+                    Thread {
+                        try {
+                            val gen = KeyPairGenerator.getInstance("RSA")
+                            gen.initialize(RSAKeyGenParameterSpec(bits, RSAKeyGenParameterSpec.F4), SecureRandom())
+                            val k = gen.generateKeyPair().private as RSAPrivateCrtKey
+                            fun b(x: BigInteger) = x.toByteArray()
+                            val out = mapOf(
+                                "n" to b(k.modulus),
+                                "e" to b(k.publicExponent),
+                                "d" to b(k.privateExponent),
+                                "p" to b(k.primeP),
+                                "q" to b(k.primeQ),
+                            )
+                            main.post { result.success(out) }
+                        } catch (e: Exception) {
+                            main.post { result.error("rsa_failed", e.javaClass.simpleName, null) }
+                        }
+                    }.start()
                 }
                 else -> result.notImplemented()
             }
