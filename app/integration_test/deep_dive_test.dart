@@ -104,13 +104,28 @@ Future<void> allowNotificationsIfAsked() async {
       await sysShot('notification permission prompt');
       note('Android asked for notification permission at the first connection (needed for the "sessions active" notification).');
       var ok = false;
+      Map<String, dynamic> last = const {};
       for (var k = 0; k < 3 && !ok; k++) {
-        ok = await sysTap('Allow');
+        last = await control('/ui/tap', method: 'POST', body: 'Allow');
+        ok = last['tapped'] == true;
+        if (!ok) await sleep(1000);
       }
       if (!ok) {
+        final seen = (last['texts'] as List?)?.take(12).join(' | ') ?? '';
         await adbShell('pm grant dev.sshsync.sshsync.dev android.permission.POST_NOTIFICATIONS');
-        await adbShell('input keyevent KEYCODE_BACK');
-        note('Could not tap Allow through uiautomator; granted the permission with pm instead.');
+        note('Could not tap Allow through uiautomator (it saw: $seen); granted the permission with pm instead.');
+      }
+      // Make sure the dialog is gone and the app has focus again: with a
+      // system window in front the app can't read the clipboard.
+      var back = '';
+      for (var k = 0; k < 10; k++) {
+        await sleep(700);
+        back = await focusedWindow();
+        if (!back.contains('permissioncontroller') && !back.contains('GrantPermissions')) break;
+        if (k == 3 || k == 7) await adbShell('input keyevent KEYCODE_BACK');
+      }
+      if (back.contains('permissioncontroller') || back.contains('GrantPermissions')) {
+        note('the notification permission dialog would not go away: ${back.replaceAll(RegExp(r'\s+'), ' ')}');
       }
       await settle(800);
       return;
@@ -1007,9 +1022,12 @@ Future<void> screenAndSettings() async {
     final n = await Backup.import(store, file, 'Backup-Pass-1234');
     final hosts = store.list(RecordType.host).map((h) => h.str('nickname')).toList();
     note('backup restored $n records; hosts: ${hosts.join(', ')}');
-    check(hosts.contains('Test box'), 'the restored backup has no Test box');
-    final cred = store.list(RecordType.credential).firstWhere((c) => c.str('label') == 'CI password');
-    check(cred.get<String>('password') == sshPassword, 'the restored password is wrong');
+    // Everything in the vault comes back, whatever earlier steps added.
+    final mine = app.hosts.map((h) => h.str('nickname')).toSet();
+    check(hosts.toSet().containsAll(mine) && mine.isNotEmpty, 'the restored backup has hosts ${hosts.join(', ')}, the vault has ${mine.join(', ')}');
+    check(store.list(RecordType.credential).length == app.credentials.length, 'the restored backup has a different number of credentials');
+    final ci = store.list(RecordType.credential).where((c) => c.str('label') == 'CI password');
+    if (ci.isNotEmpty) check(ci.first.get<String>('password') == sshPassword, 'the restored password is wrong');
     await openSettings();
     await tap(find.text('Export encrypted backup'));
     await enter(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'short');
@@ -1340,7 +1358,7 @@ Future<void> backgroundAndReturn() async {
     check(line.isNotEmpty, 'no "SSH session active" notification. Seen: ${texts.take(20).join(' | ')}');
     check(texts.any((x) => x.toLowerCase().contains('disconnect all')), 'no "Disconnect all" button on the notification');
     await settle(500);
-  }, needs: ['Create the vault']);
+  }, needs: current != null ? const ['Create the vault'] : const ['Add a host with the editor']);
 
   await step('Background', 'Swipe the app away from recents and come back', () async {
     final s = current!;

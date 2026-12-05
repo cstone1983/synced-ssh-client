@@ -160,6 +160,12 @@ Future<bool> step(String area, String name, Future<void> Function() body,
     r.status = 'fail';
     final lines = st.toString().split('\n').where((l) => l.contains('integration_test/')).take(4).join('\n');
     r.error = '$e\n$lines'.trim();
+    // What Android has in front: a system dialog over the app changes
+    // everything (no clipboard, no focus).
+    try {
+      final w = await focusedWindow().timeout(const Duration(seconds: 20));
+      if (w.isNotEmpty) r.error = '${r.error}\nAndroid focus: ${w.replaceAll(RegExp(r'\s+'), ' ')}';
+    } catch (_) {}
     try {
       await shot('FAIL $name');
     } catch (_) {}
@@ -250,14 +256,18 @@ Future<void> settle([int ms = 400]) async {
 
 Future<void> waitFor(Finder f, {Duration timeout = const Duration(seconds: 20), String? what}) async {
   final end = DateTime.now().add(timeout);
+  String? lastSnack;
   while (f.evaluate().isEmpty) {
+    lastSnack = snack() ?? lastSnack;
     if (DateTime.now().isAfter(end)) {
-      throw Check('Did not see ${what ?? f.describeMatch(Plurality.one)} within ${timeout.inSeconds} s. ${onScreen()}');
+      throw Check('Did not see ${what ?? f.describeMatch(Plurality.one)} within ${timeout.inSeconds} s. ${onScreen()}${_snackNote(lastSnack)}');
     }
     await pump(const Duration(milliseconds: 100));
   }
   await pump();
 }
+
+String _snackNote(String? s) => s == null ? '' : '. Message shown meanwhile: "$s"';
 
 /// What the screen says, for failure messages: the top route's texts.
 String onScreen() {
@@ -273,8 +283,12 @@ String onScreen() {
 
 Future<void> waitGone(Finder f, {Duration timeout = const Duration(seconds: 20), String? what}) async {
   final end = DateTime.now().add(timeout);
+  String? lastSnack;
   while (f.evaluate().isNotEmpty) {
-    if (DateTime.now().isAfter(end)) throw Check('${what ?? f.describeMatch(Plurality.one)} was still there after ${timeout.inSeconds} s');
+    lastSnack = snack() ?? lastSnack;
+    if (DateTime.now().isAfter(end)) {
+      throw Check('${what ?? f.describeMatch(Plurality.one)} was still there after ${timeout.inSeconds} s. ${onScreen()}${_snackNote(lastSnack)}');
+    }
     await pump(const Duration(milliseconds: 100));
   }
 }
@@ -282,7 +296,7 @@ Future<void> waitGone(Finder f, {Duration timeout = const Duration(seconds: 20),
 Future<void> waitUntil(bool Function() ok, String what, {Duration timeout = const Duration(seconds: 20)}) async {
   final end = DateTime.now().add(timeout);
   while (!ok()) {
-    if (DateTime.now().isAfter(end)) throw Check('Timed out after ${timeout.inSeconds} s waiting for: $what');
+    if (DateTime.now().isAfter(end)) throw Check('Timed out after ${timeout.inSeconds} s waiting for: $what. ${onScreen()}');
     await pump(const Duration(milliseconds: 100));
   }
 }
@@ -299,8 +313,33 @@ Future<void> tap(Finder f, {int settleMs = 400}) async {
     await T.ensureVisible(f.first);
     await pump();
   } catch (_) {}
+  // Something can sit on top for a moment (a message sliding away, a page
+  // still animating in): wait until a tap would actually land on it.
+  String? blocker;
+  final end = DateTime.now().add(const Duration(seconds: 6));
+  while ((blocker = _tapBlocker(f.first)) != null && DateTime.now().isBefore(end)) {
+    await pump(const Duration(milliseconds: 100));
+  }
+  if (blocker != null) note('a tap on ${f.describeMatch(Plurality.one)} landed on $blocker instead');
   await T.tap(f.first, warnIfMissed: false);
   await settle(settleMs);
+}
+
+/// Null when a tap at the widget's centre reaches it, else what is on top.
+String? _tapBlocker(Finder f) {
+  try {
+    final e = f.evaluate().first;
+    final ro = e.renderObject;
+    if (ro is! RenderBox || !ro.attached) return null;
+    final centre = ro.localToGlobal(ro.size.center(Offset.zero));
+    final result = HitTestResult();
+    T.binding.hitTestInView(result, centre, T.view.viewId);
+    if (result.path.any((h) => h.target == ro)) return null;
+    final top = result.path.isEmpty ? null : result.path.first.target;
+    return top == null ? 'nothing' : '${top.runtimeType} (${(top is RenderObject ? top.debugCreator : null) ?? ''})'.replaceAll(RegExp(r'\s+'), ' ');
+  } catch (_) {
+    return null;
+  }
 }
 
 Future<void> tapText(String s) => tap(find.text(s));
