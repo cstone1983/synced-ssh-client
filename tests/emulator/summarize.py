@@ -65,8 +65,9 @@ for suite, title in SUITES.items():
         lines += ["**UI errors seen** (layout overflows, exceptions while drawing):", ""]
         new_ui = []
         for e in dict.fromkeys(r["ui_errors"]):
-            key = f"{suite}:ui:{e}"
-            if key in known:
+            # Known UI errors are listed by message, whichever step saw them.
+            key = next((k for k in known if k.startswith(f"{suite}:ui:") and e.endswith(k[len(f"{suite}:ui:"):])), None)
+            if key:
                 known_hit.append(key)
                 lines.append(f"- {e} **(known: {known[key]})**")
             else:
