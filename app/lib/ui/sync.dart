@@ -34,7 +34,12 @@ class _SyncScreenState extends State<SyncScreen> {
   SyncService get sync => app.sync;
 
   void _loadDevices() {
-    if (sync.api != null) setState(() => devices = sync.api!.devices());
+    if (sync.api == null) return;
+    // A block body: setState must not be handed a closure that returns
+    // the Future, or the list is never redrawn.
+    setState(() {
+      devices = sync.api!.devices();
+    });
   }
 
   @override

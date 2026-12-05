@@ -154,9 +154,8 @@ class _CredentialEditorState extends State<CredentialEditor> {
         if (passphrase == null) return;
       }
       setState(() => busy = true);
-      final t = text, p = passphrase;
       // Decrypting can take a second; keep the UI responsive.
-      final k = await Isolate.run(() => Keys.import(t, passphrase: p));
+      final k = await _importOffThread(text, passphrase);
       _setKey(k);
     } on KeyImportException catch (e) {
       if (mounted) toast(context, e.wrongPassphrase ? 'Wrong passphrase for that key.' : e.message);
@@ -405,3 +404,10 @@ class _CredentialEditorState extends State<CredentialEditor> {
 extension _Let<T> on T {
   R let<R>(R value) => value;
 }
+
+/// Decrypts a pasted or picked key on another isolate. It must stay a
+/// top-level function: a closure made inside a State method carries the
+/// State (and its BuildContext) with it, which cannot be sent to another
+/// isolate, so every import failed.
+Future<KeyInfo> _importOffThread(String text, String? passphrase) =>
+    Isolate.run(() => Keys.import(text, passphrase: passphrase));

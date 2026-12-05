@@ -348,6 +348,13 @@ class _JoinScreenState extends State<JoinScreen> {
   late bool drive = widget.drive && App.i.sync.driveAvailable;
   String? error, sent;
 
+  @override
+  void dispose() {
+    // Leaving after a wrong passphrase: remove the device it enrolled.
+    if (widget.firstRun) App.i.sync.abandonJoin();
+    super.dispose();
+  }
+
   static String _defaultName() {
     try {
       return Platform.localHostname;
