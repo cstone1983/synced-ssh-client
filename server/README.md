@@ -229,10 +229,11 @@ applied to a different database file.
 
 After restoring an *older* backup, devices that synced after it was taken hold
 a newer cursor than the server, and the server will hand out sequence numbers
-those devices think they have already seen. Each device then has to start
-syncing again from cursor 0 and re-upload its records (a device can notice
-this: `GET /v1/status` reports a `cursor` lower than its own). Do not carry on
-as if nothing happened.
+those devices think they have already seen. The app notices this on its next
+sync (app builds from December 2026 on; see `went_back` below): it reads
+everything again from the start and uploads whatever the server lost, and its
+Sync screen says so. Older app builds don't notice; disconnect and reconnect
+them.
 
 The backup holds only ciphertext, device names and token hashes. It is still
 worth keeping private. The app's own encrypted export is the backup that
@@ -319,7 +320,7 @@ All JSON. Blobs are standard base64. Errors are
 | `POST /v1/enrollment-codes/request` | none | body `{device_name, platform}`: send a single-use code to the owner through the webhook (`202`; `404 not_available` when no webhook is set) |
 | `GET` / `PUT /v1/keyslot` | device | sealed keyslot, versioned |
 | `POST /v1/push` | device | batch of changes, accepted or rejected per item |
-| `GET /v1/pull?since=&limit=` | device | changes after a cursor |
+| `GET /v1/pull?since=&limit=&check_id=&check_seq=` | device | changes after a cursor, plus `head` (latest change number) and `went_back` (the server no longer has record `check_id` at `check_seq` or later, or `since` is past `head`: it was restored from an older backup) |
 | `GET /v1/devices` | device | list devices |
 | `DELETE /v1/devices/{id}` | device | revoke a device |
 | `POST /v1/devices/self/rotate-token` | device | body `{token_hash}` (client-made token; repeat is harmless), old one dies. Without a body the server makes the token and returns it |

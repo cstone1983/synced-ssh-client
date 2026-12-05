@@ -253,12 +253,28 @@ def pull(
     _: DeviceId,
     since: Annotated[int, Query(ge=0, le=2**62)] = 0,
     limit: Annotated[int, Query(ge=1, le=config.MAX_PULL_LIMIT)] = 200,
+    check_id: uuid.UUID | None = None,
+    check_seq: Annotated[int, Query(ge=0, le=2**62)] = 0,
 ):
+    """Changes after `since`, oldest first.
+
+    `head` is the latest change number. With `check_id`/`check_seq` (a record
+    the device knows was stored at that change number or later), `went_back`
+    says the server no longer has it at that number: the database was
+    restored from an older backup, and the device should read everything
+    again and send back what was lost. Change numbers never go down
+    otherwise, and records are never removed (deletes are tombstones).
+    """
     changes = []
     has_more = False
     size = 0
     stmt = select(Record).where(Record.seq > since).order_by(Record.seq).limit(limit + 1)
+    went_back = False
     with request.app.state.db.tx() as s:
+        head = get_seq(s)
+        if check_id is not None:
+            known = s.get(Record, str(check_id))
+            went_back = known is None or known.seq < check_seq
         for record in s.scalars(stmt):
             if len(changes) == limit or (changes and size >= config.PULL_PAGE_BYTES):
                 has_more = True
@@ -278,6 +294,8 @@ def pull(
         "changes": changes,
         "cursor": changes[-1]["seq"] if changes else since,
         "has_more": has_more,
+        "head": head,
+        "went_back": went_back or head < since,
     }
 
 

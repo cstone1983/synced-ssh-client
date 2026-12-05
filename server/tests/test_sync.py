@@ -82,8 +82,13 @@ def test_push_then_pull_in_seq_order(device):
     assert abs(first["updated_at"] - int(server.client.get("/healthz").headers["X-Server-Time"])) < 60_000
 
     assert pull(server, headers, since=3)["changes"][0]["seq"] == 4
-    assert pull(server, headers, since=5) == {"changes": [], "cursor": 5, "has_more": False}
-    assert pull(server, headers, since=99) == {"changes": [], "cursor": 99, "has_more": False}
+    assert pull(server, headers, since=5) == {
+        "changes": [], "cursor": 5, "has_more": False, "head": 5, "went_back": False
+    }
+    # A cursor past the latest change: the server went back (restored).
+    assert pull(server, headers, since=99) == {
+        "changes": [], "cursor": 99, "has_more": False, "head": 5, "went_back": True
+    }
 
 
 def test_update_moves_record_to_end_of_feed(device):
@@ -120,6 +125,27 @@ def test_pull_page_is_cut_by_size(device, monkeypatch):
     assert [c["seq"] for c in page["changes"]] == [1, 2, 3] and page["has_more"] is True
     page = pull(server, headers, since=page["cursor"])
     assert [c["seq"] for c in page["changes"]] == [4, 5] and page["has_more"] is False
+
+
+def test_pull_reports_head_and_a_server_that_went_back(device):
+    server, headers, _ = device
+    a, b = change(b"a"), change(b"b")
+    push(server, headers, a, b)
+    page = pull(server, headers)
+    assert page["head"] == 2 and page["went_back"] is False
+
+    # A record the device knows, at the number it knows or older: fine.
+    assert pull(server, headers, since=2, check_id=b["id"], check_seq=2)["went_back"] is False
+    assert pull(server, headers, since=1, check_id=b["id"], check_seq=1)["went_back"] is False
+    # After a restore from an older backup the server has the record at an
+    # older number, or not at all, or its head is behind the device.
+    assert pull(server, headers, since=2, check_id=b["id"], check_seq=5)["went_back"] is True
+    assert pull(server, headers, check_id=str(uuid.uuid4()), check_seq=1)["went_back"] is True
+    assert pull(server, headers, since=9)["went_back"] is True
+    assert pull(server, headers, since=9)["head"] == 2
+
+    for params in ({"check_id": "nope"}, {"check_id": a["id"], "check_seq": -1}):
+        assert_error(server.client.get("/v1/pull", params=params, headers=headers), 422, "invalid_request")
 
 
 def test_pull_parameter_validation(device):
