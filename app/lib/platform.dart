@@ -43,6 +43,15 @@ class Native {
     } catch (_) {}
   }
 
+  /// Android: keep the app's engine, and so its open SSH sessions, when the
+  /// app is swiped out of recents. Off again once no session is open.
+  static Future<void> keepEngine(bool on) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _ch.invokeMethod('keepEngine', on);
+    } catch (_) {}
+  }
+
   /// Copies a secret. On Android 13+ it is flagged sensitive so the system
   /// does not preview it. Cleared after 30 seconds if still on the clipboard.
   static Future<void> copySecret(String text) async {
@@ -164,6 +173,7 @@ class SessionKeeper {
 
   static Future<void> update(int sessions) async {
     if (!Platform.isAndroid) return;
+    await Native.keepEngine(sessions > 0);
     try {
       if (sessions == 0) {
         if (_running) {
