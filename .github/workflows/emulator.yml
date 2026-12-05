@@ -1,0 +1,132 @@
+name: Emulator deep dive
+
+# Drives the real Android app on an emulator against throwaway servers on
+# the runner: a test SSH server (and a second one behind it), the sync
+# server from server/, and a control helper that stands in for Telegram.
+# See tests/emulator/. Screenshots and step reports are the
+# emulator-reports artifact; the job summary lists what passed and failed.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.50.1"
+  OUT: ${{ github.workspace }}/tests/emulator/out
+
+jobs:
+  deep-dive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Start test servers
+        run: bash tests/emulator/start_servers.sh
+
+      - name: Warm up the Android build
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --debug --target integration_test/deep_dive_test.dart
+
+      - name: Run on the emulator
+        id: emu
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash tests/emulator/run_on_emulator.sh
+
+      # The emulator sometimes fails to boot on hosted runners. Try once more
+      # then, but not when the test itself ran and found problems.
+      - name: Did the emulator boot?
+        id: booted
+        if: always()
+        run: |
+          if [ -f "$OUT/main-exit" ]; then echo "ran=true" >> "$GITHUB_OUTPUT"; else echo "ran=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Run on the emulator (second try after a failed boot)
+        id: emu2
+        if: steps.emu.outcome == 'failure' && steps.booted.outputs.ran == 'false'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash tests/emulator/start_servers.sh && bash tests/emulator/run_on_emulator.sh
+
+      - name: Collect server logs
+        if: always()
+        run: |
+          mkdir -p "$OUT"
+          for c in sshd-test inner-test sshsync-test; do docker logs "$c" > "$OUT/docker-$c.log" 2>&1 || true; done
+          cp "$OUT/control.log" "$OUT/control-server.log" 2>/dev/null || true
+
+      - name: Upload screenshots and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-reports
+          path: tests/emulator/out/reports
+          if-no-files-found: warn
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-logs
+          path: |
+            tests/emulator/out/*.log
+            tests/emulator/out/*.txt
+            tests/emulator/out/*.json
+            tests/emulator/out/summary.md
+          if-no-files-found: warn
+
+      - name: Verdict
+        if: always()
+        run: |
+          if [ "${{ steps.emu.outcome }}" = success ] || [ "${{ steps.emu2.outcome }}" = success ]; then exit 0; fi
+          [ -f "$OUT/summary.md" ] || echo "The emulator run left no summary; see the logs artifact." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
