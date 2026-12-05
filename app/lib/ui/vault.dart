@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
-import '../main.dart';
 import '../platform.dart';
 import '../services.dart';
 import '../theme.dart';
@@ -15,8 +14,7 @@ import 'dialogs.dart';
 class VaultScreen extends StatelessWidget {
   const VaultScreen({super.key});
   @override
-  Widget build(BuildContext context) => Secure(
-        child: ListenableBuilder(
+  Widget build(BuildContext context) => ListenableBuilder(
           listenable: App.i,
           builder: (context, _) {
             final app = App.i;
@@ -63,8 +61,7 @@ class VaultScreen extends StatelessWidget {
                     ]),
             );
           },
-        ),
-      );
+        );
 }
 
 /// Create or edit a credential: username + password and/or key.
@@ -238,8 +235,7 @@ class _CredentialEditorState extends State<CredentialEditor> {
     Widget label_(String s) => Padding(
         padding: const EdgeInsets.only(top: 22, bottom: 8),
         child: Text(s.toUpperCase(), style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant, letterSpacing: 0.8)));
-    return Secure(
-      child: Scaffold(
+    return Scaffold(
         appBar: AppBar(
           title: Text(c == null ? 'New credential' : 'Edit credential'),
           actions: [
@@ -402,8 +398,7 @@ class _CredentialEditorState extends State<CredentialEditor> {
             ),
           ),
         ]),
-      ),
-    );
+      );
   }
 }
 

@@ -208,7 +208,7 @@ Self-contained: magic + version, its own Argon2 salt/parameters and wrapped rand
 
 - No secret is ever passed to a logger; log calls take typed, redacting wrappers. dartssh2's `printTrace` stays off (it logs packet contents).
 - Clipboard: copying a secret marks it sensitive on Android 13+ and excluded from Windows clipboard history/cloud sync, and clears it after 30 s if unchanged. Public keys copy normally.
-- Android: `FLAG_SECURE` on unlock, vault, credential and enrollment-QR screens; a setting extends it to the whole app.
+- Android: `FLAG_SECURE` (no screenshots or screen recording, blank in recents) when the "Block screenshots everywhere" setting is on. Since Dec 2026 it is off by default on every screen, at the owner's choice: the per-screen version stayed on across the whole app because the vault and sync tabs stay built.
 - No crash reporting, analytics or network calls other than SSH and your sync server.
 
 ---
