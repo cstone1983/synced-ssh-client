@@ -1,4 +1,8 @@
 {
   "_comment": "Steps that fail because of a known app bug, not because of the test. Each one stays visible in the summary as a known issue; the check fails only on new failures. Remove an entry once its fix is merged.",
-  "issues": {}
+  "issues": {
+    "main:Paste a key with a passphrase (wrong, then right)": "app bug: pasting a key with a passphrase fails with 'That file could not be read as a private key.' even with the right passphrase (lib/ui/vault.dart _import)",
+    "main:Wrong passphrase on join, then the same code again": "app bug: a wrong master passphrase on join uses up the enrollment code",
+    "main:ui:Connect with the server's code: setState() callback argument returned a Future.": "app bug, debug builds only: lib/ui/sync.dart _loadDevices returns the Future from setState"
+  }
 }

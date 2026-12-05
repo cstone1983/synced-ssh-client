@@ -22,11 +22,13 @@ docker run -d --name inner-test --hostname inner --network sshnet --network-alia
 
 # A key with a passphrase, as someone would bring from their PC. The test
 # pastes it into the app; its public half is on the server already.
-rm -f "$OUT/files/id_test" "$OUT/files/id_test.pub"
+# And one without a passphrase.
+rm -f "$OUT/files/id_test" "$OUT/files/id_test.pub" "$OUT/files/id_plain" "$OUT/files/id_plain.pub"
 ssh-keygen -q -t ed25519 -N 'Key-Pass-456' -C 'pasted@ci' -f "$OUT/files/id_test"
+ssh-keygen -q -t ed25519 -N '' -C 'plain@ci' -f "$OUT/files/id_plain"
 for c in sshd-test inner-test; do
   docker exec "$c" sh -c "install -d -m 700 -o tester -g tester /home/tester/.ssh"
-  docker exec -i "$c" sh -c "cat >> /home/tester/.ssh/authorized_keys && chown tester:tester /home/tester/.ssh/authorized_keys && chmod 600 /home/tester/.ssh/authorized_keys" < "$OUT/files/id_test.pub"
+  cat "$OUT/files/id_test.pub" "$OUT/files/id_plain.pub" | docker exec -i "$c" sh -c "cat >> /home/tester/.ssh/authorized_keys && chown tester:tester /home/tester/.ssh/authorized_keys && chmod 600 /home/tester/.ssh/authorized_keys"
 done
 
 # Self-signed certificate for 10.0.2.2, the runner as the emulator sees it.

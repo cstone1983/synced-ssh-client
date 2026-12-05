@@ -304,7 +304,7 @@ Future<void> waitUntil(bool Function() ok, String what, {Duration timeout = cons
 Finder text(String s) => find.text(s);
 Finder textHas(Pattern p) => find.textContaining(p);
 Finder button(String label) => find.ancestor(of: find.text(label), matching: find.byWidgetPredicate((w) => w is ButtonStyleButton || w is InkWell || w is ListTile)).first;
-Finder field(String label) => find.ancestor(of: find.text(label), matching: find.byType(TextField)).first;
+Finder field(String label) => find.ancestor(of: find.text(label), matching: find.byType(TextField));
 Finder tip(String tooltip) => find.byTooltip(tooltip);
 
 Future<void> tap(Finder f, {int settleMs = 400}) async {

@@ -573,18 +573,30 @@ Future<void> terminalAndKeys() async {
 
   await step('Keys row', 'A hardware keyboard works (adb key events)', () async {
     await freshPrompt(s());
-    term(s()).focus.requestFocus();
+    // The step before typed through the test's stand-in keyboard, which
+    // holds the app's keyboard channel. Give it back, as on a real phone.
+    if (T.testTextInput.isRegistered) T.testTextInput.unregister();
+    T.binding.focusManager.primaryFocus?.unfocus();
     await settle(300);
-    await adbShell('input text "echo%sHW-KEYS-OK"');
-    await settle(500);
-    await adbShell('input keyevent KEYCODE_ENTER');
-    await waitUntil(() => RegExp(r'^HW-KEYS-OK\s*$', multiLine: true).hasMatch(screen(s())),
-        'keys from a hardware keyboard to reach the shell. Screen ends with:\n${tail(s())}');
-    await adbShell('input keyevent KEYCODE_DPAD_UP');
-    await settle(500);
-    await adbShell('input keyevent KEYCODE_ENTER');
-    await waitUntil(() => count(screen(s()), 'HW-KEYS-OK') >= 3, 'Up on the hardware keyboard to recall the command');
-    await shot('hardware keyboard');
+    try {
+      term(s()).focus.requestFocus();
+      await settle(300);
+      await adbShell('input text "echo%sHW-KEYS-OK"');
+      await settle(500);
+      await adbShell('input keyevent KEYCODE_ENTER');
+      await waitUntil(() => RegExp(r'^HW-KEYS-OK\s*$', multiLine: true).hasMatch(screen(s())),
+          'keys from a hardware keyboard to reach the shell. Screen ends with:\n${tail(s())}');
+      await adbShell('input keyevent KEYCODE_DPAD_UP');
+      await settle(500);
+      await adbShell('input keyevent KEYCODE_ENTER');
+      await waitUntil(() => count(screen(s()), 'HW-KEYS-OK') >= 3, 'Up on the hardware keyboard to recall the command');
+      await shot('hardware keyboard');
+    } finally {
+      // The rest of the test types through the stand-in again.
+      T.binding.focusManager.primaryFocus?.unfocus();
+      await settle(200);
+      if (!T.testTextInput.isRegistered) T.testTextInput.register();
+    }
   }, needs: ready);
 }
 
@@ -902,6 +914,24 @@ Future<void> keys() async {
     await waitFor(find.text('RSA test'));
   }, needs: ['Create the vault']);
 
+  await step('Keys', 'Paste a key without a passphrase', () async {
+    final pem = await controlText('/file/id_plain');
+    check(pem.contains('PRIVATE KEY'), 'test key not available');
+    await nav('Vault');
+    await tap(find.widgetWithText(FloatingActionButton, 'Credential'));
+    await enterField('Label', 'Plain key');
+    await enterField('Username', sshUser);
+    await clearSnacks();
+    await Clipboard.setData(ClipboardData(text: pem));
+    await tap(find.text('Paste key'), settleMs: 600);
+    await waitUntil(() => find.text('Copy public key').evaluate().isNotEmpty || snack() != null,
+        'the pasted key to load', timeout: const Duration(seconds: 30));
+    check(find.text('Copy public key').evaluate().isNotEmpty, 'a key without a passphrase did not load: the app said "${snack()}"');
+    await shot('plain pasted key');
+    await tap(find.widgetWithText(FilledButton, 'Save'));
+    await waitFor(find.text('Plain key'));
+  }, needs: ['Create the vault']);
+
   await step('Keys', 'Paste a key with a passphrase (wrong, then right)', () async {
     final pem = await controlText('/file/id_test');
     check(pem.contains('PRIVATE KEY'), 'test key not available');
@@ -968,6 +998,16 @@ Future<void> jumpAndForward() async {
     await enterField('Nickname', 'Inner box');
     await enterField('Hostname or IP', 'inner');
     await enterField('Port', '22');
+    if (!app.credentials.any((c) => c.str('label') == 'Pasted key')) {
+      // The paste step failed; this step is about the jump, so store the
+      // same key directly.
+      final k = Keys.import(await controlText('/file/id_test'), passphrase: 'Key-Pass-456');
+      app.store.put(RecordType.credential, {
+        'label': 'Pasted key', 'username': sshUser, 'private_key': k.privatePem,
+        'public_key': k.publicLine, 'key_type': k.type, 'key_fingerprint': k.fingerprint,
+      });
+      await settle(500);
+    }
     await pickDropdown('Credential', 'Pasted key  ·  $sshUser');
     await pickDropdown('Connect via (jump host)', 'Test box');
     await shot('jump host editor');
@@ -980,7 +1020,7 @@ Future<void> jumpAndForward() async {
     check(out.contains('INNER'), 'did not land on the inner host: $out');
     await shot('inner host terminal');
     await closeAllSessions();
-  }, needs: [...ready, 'Paste a key with a passphrase (wrong, then right)']);
+  }, needs: ready);
 
   await step('Port forward', 'A local forward reaches a web server on the host', () async {
     final h = hostNamed('Test box')!;
@@ -1251,7 +1291,9 @@ Future<void> syncDeepDive() async {
     await bSync();
     final names = bStore!.list(RecordType.host).map((h) => h.str('nickname')).toList();
     note('device B has hosts: ${names.join(', ')}');
-    check(names.contains('Test box') && names.contains('Inner box'), 'device B is missing hosts');
+    final want = app.hosts.map((h) => h.str('nickname')).toSet();
+    final lost = want.difference(names.toSet());
+    check(lost.isEmpty, 'device B is missing hosts: ${lost.join(', ')}');
     final cred = bStore!.list(RecordType.credential).firstWhere((c) => c.str('label') == 'CI password');
     check(cred.get<String>('password') == sshPassword && '${cred.get<String>('private_key')}'.contains('PRIVATE KEY'),
         'device B did not get the password and key');
@@ -1435,7 +1477,28 @@ Future<void> syncDeepDive() async {
 
 Future<void> backgroundAndReturn() async {
   await step('Background', 'The notification shows open sessions', () async {
-    final s = current ?? await connectHost('Test box');
+    if (!app.unlocked && find.text('Create your vault').evaluate().isNotEmpty) {
+      note('the sync steps left this phone without a vault, so the background steps start a new one');
+      await enterField('Master passphrase', master);
+      await enterField('Repeat passphrase', master);
+      await tap(find.text('I understand it cannot be recovered'));
+      await tap(find.widgetWithText(FilledButton, 'Create vault'), settleMs: 300);
+      await waitUnlocked();
+      await waitFor(find.text('Hosts'), timeout: const Duration(seconds: 30));
+    }
+    if (current == null && hostNamed('Test box') == null) {
+      final cred = app.store.put(RecordType.credential, {'label': 'Background', 'username': sshUser, 'password': sshPassword});
+      app.store.put(RecordType.host, {
+        'nickname': 'Test box', 'hostname': runner, 'port': sshPort, 'credential_id': cred,
+        'auth_order': AuthOrder.passwordOnly, 'tags': <String>[],
+      });
+      await settle(500);
+    }
+    var s = current;
+    if (s == null) {
+      s = await connectHost('Test box');
+      await trustIfAsked(timeout: const Duration(seconds: 10));
+    }
     await waitConnected(s);
     await adbShell('cmd statusbar expand-notifications');
     await sleep(2000);
@@ -1448,7 +1511,7 @@ Future<void> backgroundAndReturn() async {
     check(line.isNotEmpty, 'no "SSH session active" notification. Seen: ${texts.take(20).join(' | ')}');
     check(texts.any((x) => x.toLowerCase().contains('disconnect all')), 'no "Disconnect all" button on the notification');
     await settle(500);
-  }, needs: current != null ? const ['Create the vault'] : const ['Add a host with the editor']);
+  }, needs: const ['Create the vault']);
 
   await step('Background', 'Swipe the app away from recents and come back', () async {
     final s = current!;

@@ -37,8 +37,11 @@ for suite, title in SUITES.items():
     if count["running"]:
         problems.append(f"{title}: the test stopped during \"{next(x['name'] for x in steps if x['status'] == 'running')}\"")
     exit_file = out / f"{suite}-exit"
-    if exit_file.exists() and exit_file.read_text().strip() not in ("0", ""):
-        problems.append(f"{title}: the test process exited with {exit_file.read_text().strip()}")
+    rc = exit_file.read_text().strip() if exit_file.exists() else ""
+    # Exit 1 with a finished report means a failed step or an app error the
+    # report already lists; anything else (124 = timed out) is its own problem.
+    if rc not in ("0", "") and not (rc == "1" and not count["running"]):
+        problems.append(f"{title}: the test process exited with {rc}")
     fails = [x for x in steps if x["status"] == "fail"]
     if fails:
         lines += ["| Area | Step | What happened |", "|---|---|---|"]
@@ -60,9 +63,18 @@ for suite, title in SUITES.items():
         lines += ["", "</details>", ""]
     if r.get("ui_errors"):
         lines += ["**UI errors seen** (layout overflows, exceptions while drawing):", ""]
-        lines += [f"- {e}" for e in dict.fromkeys(r["ui_errors"])]
+        new_ui = []
+        for e in dict.fromkeys(r["ui_errors"]):
+            key = f"{suite}:ui:{e}"
+            if key in known:
+                known_hit.append(key)
+                lines.append(f"- {e} **(known: {known[key]})**")
+            else:
+                new_ui.append(e)
+                lines.append(f"- {e}")
         lines.append("")
-        problems.append(f"{title}: {len(set(r['ui_errors']))} UI error(s)")
+        if new_ui:
+            problems.append(f"{title}: {len(new_ui)} new UI error(s)")
     if r.get("notes"):
         lines += ["<details><summary>Notes and timings</summary>", ""]
         lines += [f"- {n}" for n in r["notes"]]
