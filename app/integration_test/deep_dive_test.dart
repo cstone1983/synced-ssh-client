@@ -1407,12 +1407,11 @@ Future<void> syncDeepDive() async {
     }
     await shot('device revoked');
     if (find.text('Revoked').evaluate().isEmpty) {
-      // The list reloads through the same setState call that fails in
-      // debug builds (the UI error above), so ask the server directly.
       final list = await app.sync.api!.devices();
       final tablet = list.where((d) => d.name == 'CI tablet');
-      check(tablet.isNotEmpty && tablet.first.revoked, 'the server does not show CI tablet as revoked');
-      note('the device list did not refresh to show "Revoked" (debug-build setState problem); the server has it revoked');
+      final onServer = tablet.isNotEmpty && tablet.first.revoked;
+      throw Check('the device list did not refresh to show "Revoked"'
+          '${onServer ? ' (the server has it revoked)' : ', and the server does not show CI tablet as revoked'}');
     }
     await bEngine!.syncOnce();
     check(bEngine!.current.phase == SyncPhase.revoked, 'the revoked device still syncs (${bEngine!.current.phase.name})');
@@ -1451,7 +1450,38 @@ Future<void> syncDeepDive() async {
     await shot('too many codes');
   }, needs: ['Erase this device']);
 
+  // Opens "Join existing vault" from the first screen and fills in the server.
+  Future<void> openJoin(String deviceName) async {
+    await tap(find.text('I already have a vault on another device'));
+    await waitFor(find.text('Join existing vault'));
+    await enterField('Server address', syncUrl);
+    await tap(find.text('Advanced'));
+    await enterField('Certificate SHA-256 fingerprint (optional)', syncPin);
+    await enterField('Name for this device', deviceName);
+  }
+
+  await step('Sync', 'Leaving after a wrong passphrase removes the half-joined device', () async {
+    final codes = ((await control('/telegram'))['codes'] as List).cast<String>();
+    check(codes.length >= 3, 'fewer than three codes were sent');
+    await enterField('Name for this device', 'Abandoned join');
+    await enterField('One-time enrollment code', codes.first);
+    await enterField('Sync key', syncKey);
+    await enterField('Master passphrase', 'not-the-master-pass');
+    await enrollSlot();
+    await tap(find.widgetWithText(FilledButton, 'Join'), settleMs: 300);
+    await waitFor(find.text('Wrong master passphrase.'), timeout: const Duration(seconds: 45));
+    await back();
+    await waitFor(find.text('Create your vault'), timeout: const Duration(seconds: 20));
+    await settle(1500);
+    // Checked on the server once this phone has joined (next step).
+    await openJoin('Emulator phone again');
+  }, needs: ['Join again: code by "Telegram", rate limit']);
+
   await step('Sync', 'Wrong passphrase on join, then the same code again', () async {
+    if (find.text('Join existing vault').evaluate().isEmpty) {
+      note('the join screen was not open; opening it');
+      await openJoin('Emulator phone again');
+    }
     final codes = ((await control('/telegram'))['codes'] as List).cast<String>();
     final code = codes.last;
     await enterField('One-time enrollment code', code);
@@ -1462,7 +1492,6 @@ Future<void> syncDeepDive() async {
     await waitFor(find.text('Wrong master passphrase.'), timeout: const Duration(seconds: 45));
     await shot('wrong passphrase on join');
     await enterField('Master passphrase', master);
-    await enrollSlot();
     await tap(find.widgetWithText(FilledButton, 'Join'), settleMs: 1500);
     // Finished when the vault opens, the screen closes, or the Join button
     // is back (it shows a spinner while working).
@@ -1479,6 +1508,13 @@ Future<void> syncDeepDive() async {
       }
       throw Check('the second try with the right passphrase did not open the vault. ${onScreen()}');
     }
+    await waitUntil(() => app.sync.api != null, 'sync to be connected', timeout: const Duration(seconds: 30));
+    final list = await app.sync.api!.devices();
+    final mine = list.where((d) => d.name == 'Emulator phone again' && !d.revoked).length;
+    final abandoned = list.where((d) => d.name == 'Abandoned join');
+    note('server devices: ${list.map((d) => '${d.name}${d.revoked ? ' (revoked)' : ''}').join(', ')}');
+    check(mine == 1, 'the server lists $mine active devices for this phone after the retry, not 1');
+    check(abandoned.every((d) => d.revoked), 'the device from the try that was left after a wrong passphrase is still active on the server');
   }, needs: ['Join again: code by "Telegram", rate limit']);
 
   await step('Sync', 'Join with a fresh code restores everything', () async {

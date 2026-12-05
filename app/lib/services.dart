@@ -491,6 +491,12 @@ class SyncService {
     await syncNow();
   }
 
+  /// A join whose enrollment worked but whose passphrase or sync key was
+  /// wrong. The enrollment code is used up by then, so the device stays
+  /// enrolled and the next try with the same server and code reuses it
+  /// instead of asking for a new code. [abandonJoin] removes it.
+  _PendingJoin? _pendingJoin;
+
   /// First run on a new device: fetch the vault from the server, then unlock
   /// it with the master passphrase.
   Future<void> joinExisting(String url, String code, String syncKeyText,
@@ -499,9 +505,18 @@ class SyncService {
     final problem = checkUrl(url, allowInsecure);
     if (problem != null) throw StateError(problem);
     final sk = SyncKey.parse(syncKeyText);
-    final client = (pin == null || pin.isEmpty) ? null : HttpSyncApi.pinnedClient(pin);
-    final e = await HttpSyncApi.enroll(url, code, deviceName, _platform, client: client);
+    final key = _PendingJoin.keyFor(url, code, pin);
+    final pending = _pendingJoin;
+    final EnrollResult e;
+    if (pending != null && pending.key == key) {
+      e = pending.enrollment;
+    } else {
+      await abandonJoin();
+      final client = (pin == null || pin.isEmpty) ? null : HttpSyncApi.pinnedClient(pin);
+      e = await HttpSyncApi.enroll(url, code, deviceName, _platform, client: client);
+    }
     final probe = _api(url, e.token, pin);
+    var keepEnrollment = false;
     try {
       final remote = await probe.getKeyslot();
       if (remote == null) {
@@ -512,16 +527,29 @@ class SyncService {
       try {
         slot = SyncKey.openKeyslot(app.crypto, sk, remote.blob);
       } on CryptoException {
+        keepEnrollment = true;
         throw StateError('That sync key does not match this server.');
       }
-      await app.vault.unlock(slot, passphrase);
+      try {
+        await app.vault.unlock(slot, passphrase);
+      } on CryptoException {
+        keepEnrollment = true;
+        rethrow;
+      }
       _store.kvSet('keyslot', slot.encode());
       await _save(url, e, SyncKey.format(sk), allowInsecure: allowInsecure, pin: pin);
       _store.kvSet('keyslot_version', '${remote.version}');
+      _pendingJoin = null;
     } catch (_) {
-      try {
-        await probe.revokeDevice(e.deviceId);
-      } catch (_) {}
+      if (keepEnrollment) {
+        // Typing the passphrase or sync key again must not need a new code.
+        _pendingJoin = _PendingJoin(key, url, pin, e);
+      } else {
+        _pendingJoin = null;
+        try {
+          await probe.revokeDevice(e.deviceId);
+        } catch (_) {}
+      }
       rethrow;
     } finally {
       probe.close();
@@ -531,6 +559,21 @@ class SyncService {
     // the first sync runs now.
     await onUnlock();
     await syncNow();
+  }
+
+  /// Gives up a join left waiting by a wrong passphrase or sync key, so the
+  /// half-enrolled device does not stay on the server.
+  Future<void> abandonJoin() async {
+    final p = _pendingJoin;
+    _pendingJoin = null;
+    if (p == null) return;
+    final api = _api(p.url, p.enrollment.token, p.pin);
+    try {
+      await api.revokeDevice(p.enrollment.deviceId);
+    } catch (_) {
+    } finally {
+      api.close();
+    }
   }
 
   // ---- Google Drive ----
@@ -757,4 +800,14 @@ class SyncService {
       return null;
     }
   }
+}
+
+class _PendingJoin {
+  final String key, url;
+  final String? pin;
+  final EnrollResult enrollment;
+  _PendingJoin(this.key, this.url, this.pin, this.enrollment);
+
+  static String keyFor(String url, String code, String? pin) =>
+      '${url.trim().toLowerCase()}|${code.trim().toUpperCase()}|${(pin ?? '').trim().toLowerCase()}';
 }
