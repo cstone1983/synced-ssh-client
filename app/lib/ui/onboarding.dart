@@ -1,8 +1,10 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_zxing/scanner.dart' as zxing;
 import 'package:sshsync_core/sshsync_core.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../drive_auth.dart';
 import '../main.dart';
@@ -10,6 +12,33 @@ import '../services.dart';
 import '../theme.dart';
 import 'dialogs.dart';
 import 'pro.dart';
+
+/// Step-by-step guide to running your own sync server (store/site/server.html).
+const serverGuideUrl = 'https://cstone1983.github.io/synced-ssh-client/server.html';
+
+/// Opens the server setup guide in the browser. If no browser takes it, the
+/// address is copied so it can be opened elsewhere (for example on a PC).
+Future<void> openServerGuide(BuildContext context) async {
+  var opened = false;
+  try {
+    opened = await launchUrl(Uri.parse(serverGuideUrl), mode: LaunchMode.externalApplication);
+  } catch (_) {}
+  if (opened || !context.mounted) return;
+  await Clipboard.setData(const ClipboardData(text: serverGuideUrl));
+  if (context.mounted) toast(context, 'Could not open a browser. The guide\'s address is copied.');
+}
+
+/// A small "How to set up a server" link for the sync screens.
+class ServerGuideLink extends StatelessWidget {
+  const ServerGuideLink({super.key});
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+        onPressed: () => openServerGuide(context),
+        icon: const Icon(Icons.help_outline, size: 18),
+        label: const Text('How to set up a server'),
+      );
+}
 
 /// Rough passphrase strength: 0 weak .. 3 strong. Length matters most.
 int passphraseStrength(String p) {
@@ -529,7 +558,9 @@ class _JoinScreenState extends State<JoinScreen> {
                   label: const Text('Paste enrollment text'),
                 ),
                 if (!drive) ...[
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 12),
+                  const Align(alignment: Alignment.centerLeft, child: ServerGuideLink()),
+                  const SizedBox(height: 8),
                   TextField(
                       controller: url,
                       keyboardType: TextInputType.url,

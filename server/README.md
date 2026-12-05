@@ -7,6 +7,11 @@ them back. It has no admin account and no web UI.
 - Python 3.13, FastAPI, SQLite in WAL mode. One container, one volume.
 - Everything it stores is in one file: `/data/sshsync.db`.
 
+**Setting one up for yourself?** The step-by-step guide is
+[Run your own sync server](https://cstone1983.github.io/synced-ssh-client/server.html)
+(`store/site/server.html`). It uses the ready-made image and the compose files
+in [`deploy/`](deploy/). This README is the reference behind it.
+
 ## What the server can and cannot see
 
 It **can** see: record IDs (random UUIDs), the size of each encrypted blob,
@@ -30,8 +35,24 @@ code requested from the app goes only to the webhook, never to the log.
 
 Needs Docker with the compose plugin.
 
+**Ready-made image** (amd64 and arm64, published by
+`.github/workflows/server-image.yml` as `ghcr.io/cstone1983/sshsync-server`):
+
 ```sh
-git clone <this repo> && cd synced-ssh-client/server
+mkdir sshsync && cd sshsync
+curl -fsSLO https://cstone1983.github.io/synced-ssh-client/server/docker-compose.yml
+docker compose up -d
+docker compose logs server      # shows the first enrollment code
+```
+
+`deploy/docker-compose.yml` is that file; `deploy/docker-compose.caddy.yml`
+adds Caddy with an automatic certificate for your own domain (set
+`SSHSYNC_DOMAIN` in `.env`).
+
+**Built from source:**
+
+```sh
+git clone https://github.com/cstone1983/synced-ssh-client && cd synced-ssh-client/server
 docker compose up -d --build
 docker compose logs server      # shows the first enrollment code
 ```
@@ -79,10 +100,15 @@ an hour in total. A second device that joins an existing vault still needs the
 sync key, so the QR from an enrolled device stays the easy way for that.
 
 By default the port is published on `127.0.0.1:8080` only. The server speaks
-plain HTTP, so do one of the following before pointing a device at it:
+plain HTTP, and **the Android app only syncs over HTTPS**, so give it an
+HTTPS address before pointing a device at it:
 
 1. put a TLS reverse proxy in front of it (next section), or
-2. reach it only through an SSH jump host or WireGuard (section after that).
+2. use `tailscale serve`, which needs no domain and nothing public (section
+   after that).
+
+Plain HTTP is accepted only by the Windows app, only for LAN addresses, and
+only with "Allow insecure LAN sync" switched on.
 
 Check it is up: `curl http://127.0.0.1:8080/healthz` returns `{"status":"ok"}`.
 
@@ -156,18 +182,37 @@ overwrite whatever the client sent.
 With a private CA or a self-signed certificate, pin the certificate's SHA-256
 fingerprint in the app's sync setup.
 
-## Not exposing it publicly: SSH jump host or WireGuard
+## Not exposing it publicly: Tailscale, WireGuard or an SSH tunnel
 
 You do not need a public reverse proxy at all.
 
-**SSH jump host.** Leave the port on `127.0.0.1:8080` (or on the VM's LAN
-address). In the app, set the sync server to be reached through your saved
-jump host; the app opens the tunnel itself and treats it as a safe transport
-for plain HTTP. From a laptop the equivalent by hand is:
+**Tailscale (works on Android).** Install Tailscale on the server machine and
+on each device, then let Tailscale terminate HTTPS with a real certificate for
+the machine's `*.ts.net` name:
+
+```sh
+sudo tailscale serve --bg --https=443 http://127.0.0.1:8080
+tailscale serve status          # shows https://<machine>.<tailnet>.ts.net
+```
+
+If it reports that HTTPS certificates are off, turn on MagicDNS and HTTPS
+Certificates on the DNS page of the Tailscale admin console. `tailscale serve
+reset` undoes it. Connections arrive from the host, so all clients share one
+rate-limit bucket, which is fine for one person's devices.
+
+**WireGuard (Windows app only).** Run WireGuard on the VM or your router,
+publish the port on the VM's WireGuard address only (for example
+`"10.8.0.1:8080:8080"`), and use `http://10.8.0.1:8080` in the Windows app with
+"Allow insecure LAN sync" switched on. Android refuses plain HTTP, so phones
+need an HTTPS front end (a reverse proxy on the WireGuard address with your
+own certificate, pinned in the app under Advanced, or Tailscale).
+
+**SSH tunnel by hand (Windows app only).** Leave the port on `127.0.0.1:8080`
+and forward it:
 
 ```sh
 ssh -N -L 8080:127.0.0.1:8080 -p <port> you@jump.example.net
-# then use http://127.0.0.1:8080
+# then use http://127.0.0.1:8080 with "Allow insecure LAN sync"
 ```
 
 (Use the sync VM's LAN address instead of `127.0.0.1` in `-L` if the jump host
@@ -175,11 +220,8 @@ is a different machine, and publish the port on that address in
 `docker-compose.yml`.) The jump host should be a small dedicated VM: key-only
 login, no root login, nothing else on it.
 
-**WireGuard.** Run WireGuard on the VM or your router, publish the port on the
-VM's WireGuard address only (for example `"10.8.0.1:8080:8080"`), and use
-`http://10.8.0.1:8080` in the app with "allow insecure LAN sync" ticked.
-With the VPN up the app needs nothing special. Payloads are end-to-end
-encrypted either way; what the tunnel protects is the device token.
+Payloads are end-to-end encrypted either way; what the transport protects is
+the device token.
 
 ## Backups and restore
 
@@ -212,7 +254,10 @@ docker run --rm -v server_sshsync-data:/data -v "$PWD":/out busybox \
 docker compose start server
 ```
 
-(The volume is named `<compose project>_sshsync-data`; `docker volume ls` shows it.)
+(The volume is named `<compose project>_sshsync-data`, for example
+`server_sshsync-data` when built from the repo or `sshsync_sshsync-data` in a
+folder called `sshsync`; `docker volume ls` shows it. Use that name in the
+commands here.)
 
 **Restore:**
 
@@ -267,10 +312,16 @@ restores onto a clean install without any server.
 
 ```sh
 # take a backup first (see above)
-git pull
-docker compose up -d --build
+# ready-made image:
+docker compose pull && docker compose up -d
+# built from source:
+git pull && docker compose up -d --build
+
 docker compose logs --tail 20 server
 ```
+
+To stay on a version, replace `:latest` in the compose file with a release
+number such as `:0.1` or `:0.1.0`.
 
 The database file is kept; the volume is not touched by a rebuild. To go back,
 check out the previous version and rebuild, restoring the backup if the newer

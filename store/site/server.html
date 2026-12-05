@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run your own sync server · SSH Sync</title>
+<meta name="description" content="Set up the SSH Sync server with Docker in three steps, so your phone and PC share hosts and keys. The server only ever stores encrypted data.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<p class="muted"><a href="index.html">SSH Sync</a></p>
+<h1>Run your own sync server</h1>
+<p>The sync server keeps your hosts, keys and trusted host keys in step between your phone, tablet and Windows PC. It runs in Docker on any Linux machine that stays on, and setup takes about 15 minutes.</p>
+
+<div class="note">
+<p><strong>What the server can see.</strong> Every record is encrypted and padded on your device before it is sent. The server stores that ciphertext, a name and platform for each device (for example "Pixel 9", "android") and a hash of each device's token. It cannot read hostnames, usernames, passwords, keys or anything else in your vault. You run it; we never see it.</p>
+</div>
+
+<h2>What you need</h2>
+<ul>
+  <li>A Linux machine that stays on: a VM, a mini PC, a NAS that runs Docker, or a Raspberry Pi 4 or 5 with a 64-bit OS.</li>
+  <li>Docker with the compose plugin. If <code>docker compose version</code> prints a version, you have it. If not, follow <a href="https://docs.docker.com/engine/install/">Docker's install guide</a>.</li>
+  <li>A way for your phone to reach the server over HTTPS. Step 2 gives three choices; the first needs no domain name and opens nothing to the internet.</li>
+</ul>
+
+<nav class="toc">
+<p><strong>On this page</strong></p>
+<ol>
+  <li><a href="#start">Start the server</a></li>
+  <li><a href="#https">Give it an HTTPS address</a></li>
+  <li><a href="#connect">Connect the app</a></li>
+  <li><a href="#more-devices">Add your other devices</a></li>
+  <li><a href="#upkeep">Updates and backups</a></li>
+  <li><a href="#trouble">If something goes wrong</a></li>
+</ol>
+</nav>
+
+<h2 id="start">1. Start the server</h2>
+<p>On the Linux machine, run:</p>
+<pre><code>mkdir sshsync &amp;&amp; cd sshsync
+curl -fsSLO https://cstone1983.github.io/synced-ssh-client/server/docker-compose.yml
+docker compose up -d</code></pre>
+<p>Check that it answers:</p>
+<pre><code>curl http://127.0.0.1:8080/healthz</code></pre>
+<p>You should see <code>{"status":"ok"}</code>. The server only listens on this machine for now; step 2 gives it a secure address your phone can use.</p>
+<p class="muted">Going with option C below (your own domain with Caddy)? Skip this step: option C sets up the server too.</p>
+
+<h2 id="https">2. Give it an HTTPS address</h2>
+<p>Android only syncs over HTTPS, so the server needs an <code>https://</code> address. Pick one option.</p>
+
+<h3 id="tailscale">Option A: Tailscale (easiest)</h3>
+<p>No domain, no port forwarding, nothing reachable from the internet. Only your own devices, signed in to your Tailscale account, can reach the server. Tailscale is free for personal use.</p>
+<p>On the Linux machine:</p>
+<pre><code>curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+sudo tailscale serve --bg --https=443 http://127.0.0.1:8080
+tailscale serve status</code></pre>
+<p><code>tailscale up</code> prints a link: open it and sign in. The last command shows your server's address, something like <code>https://myserver.tail1234.ts.net</code>. That is the address you give the app.</p>
+<p>If Tailscale says HTTPS certificates are not enabled, open the <a href="https://login.tailscale.com/admin/dns">DNS page of the Tailscale admin console</a>, turn on MagicDNS and HTTPS Certificates, then run the <code>tailscale serve</code> line again.</p>
+<p>On your phone, install the Tailscale app and sign in to the same account. Each device that syncs needs Tailscale switched on when it syncs; changes wait on the device until then.</p>
+
+<h3 id="cloudflare">Option B: Cloudflare Tunnel</h3>
+<p>Use this if your domain is already on Cloudflare. No port forwarding; the server gets a public address.</p>
+<ol>
+  <li>In the Cloudflare dashboard, open Zero Trust, then Networks, then Tunnels, and create a tunnel. Run the install command it shows on the Linux machine.</li>
+  <li>Add a public hostname, for example <code>sync.example.com</code>, with service type <strong>HTTP</strong> and URL <strong>127.0.0.1:8080</strong>.</li>
+  <li>Use <code>https://sync.example.com</code> in the app.</li>
+</ol>
+<p>Do not put a Cloudflare Access login in front of this hostname: the app cannot sign in through it. The server protects itself with one-time codes, device tokens and rate limits, and it only holds encrypted data.</p>
+
+<h3 id="caddy">Option C: your own domain with Caddy</h3>
+<p>Use this if you have a domain name and can forward ports on your router. Caddy gets and renews the certificate for you. This replaces step 1:</p>
+<pre><code>mkdir sshsync &amp;&amp; cd sshsync
+curl -fsSL -o docker-compose.yml https://cstone1983.github.io/synced-ssh-client/server/docker-compose.caddy.yml
+echo "SSHSYNC_DOMAIN=sync.example.com" &gt; .env
+docker compose up -d</code></pre>
+<p>Before you run it, point a DNS record for <code>sync.example.com</code> at your home's public IP address, and forward ports 80 and 443 on your router to this machine. Then use <code>https://sync.example.com</code> in the app.</p>
+
+<h3 id="own-proxy">Already run a reverse proxy?</h3>
+<p>Traefik, nginx, Nginx Proxy Manager and the like work fine. Forward your HTTPS hostname to <code>http://127.0.0.1:8080</code> and allow request bodies of at least 9 MB. The <a href="https://github.com/cstone1983/synced-ssh-client/blob/main/server/README.md#reverse-proxy-with-tls">server README</a> has Caddy and nginx examples and the optional setting that makes rate limits count per device behind a proxy.</p>
+
+<h2 id="connect">3. Connect the app</h2>
+<p>Check the address first: open <code>https://your-address/healthz</code> in your phone's browser. It should show <code>{"status":"ok"}</code>.</p>
+<p>Then, on the Linux machine, in the <code>sshsync</code> folder, make a one-time code:</p>
+<pre><code>docker compose exec server sshsync enroll-code</code></pre>
+<p>It prints a code like <code>ABCDE-FGHJK</code>, valid for 10 minutes. In SSH Sync:</p>
+<ol>
+  <li>Open the <strong>Sync</strong> tab and tap <strong>Connect to server</strong>.</li>
+  <li><strong>Server address:</strong> your <code>https://</code> address from step 2.</li>
+  <li><strong>One-time enrollment code:</strong> the code you just made. Dashes, spaces and capitals don't matter.</li>
+  <li>Leave <strong>Sync key</strong> empty on this first device.</li>
+  <li>Give the device a name and tap <strong>Connect</strong>.</li>
+</ol>
+<p>Your hosts and keys upload, encrypted, and the Sync tab shows when it last synced.</p>
+
+<h2 id="more-devices">4. Add your other devices</h2>
+<p>You don't need the Linux machine for this. On the device that is already connected, open <strong>Sync</strong> and tap <strong>Add device</strong>. On the new device, open <strong>Connect to server</strong> and tap <strong>Scan QR from another device</strong> (on a Windows PC, tap <strong>Copy enrollment text</strong> on the first device and <strong>Paste enrollment text</strong> on the PC). The QR holds the address, a one-time code and your sync key, so show it only to your own devices.</p>
+<p>Keep a copy of the sync key with your backups. With the key and your master passphrase you can always join a new device, even if you lose the others.</p>
+
+<h2 id="upkeep">5. Updates and backups</h2>
+<p><strong>Update</strong> the server from the <code>sshsync</code> folder:</p>
+<pre><code>docker compose pull
+docker compose up -d</code></pre>
+<p><strong>Back up</strong> the server's database to a file next to the compose file. This is safe while the server runs:</p>
+<pre><code>docker compose exec server python -c "import sqlite3; s=sqlite3.connect('/data/sshsync.db'); d=sqlite3.connect('/data/backup.db'); s.backup(d); d.close()"
+docker compose cp server:/data/backup.db ./sshsync-backup-$(date +%F).db</code></pre>
+<p>The app's own encrypted backup (Settings, Export encrypted backup) is still the best backup: it restores onto a fresh install without any server. Restoring the server database, and more, is in the <a href="https://github.com/cstone1983/synced-ssh-client/blob/main/server/README.md#backups-and-restore">server README</a>.</p>
+
+<h2 id="trouble">If something goes wrong</h2>
+<div class="scroll"><table>
+<tr><th>What you see</th><th>What to do</th></tr>
+<tr><td>"On Android, sync works only over HTTPS"</td><td>Use the <code>https://</code> address from step 2, not <code>http://</code> or a bare IP address.</td></tr>
+<tr><td>"That enrollment code is wrong, used or expired"</td><td>Codes work once and last 10 minutes. Run <code>docker compose exec server sshsync enroll-code</code> again and use the new one.</td></tr>
+<tr><td>"Could not reach the server"</td><td>Open <code>https://your-address/healthz</code> in the phone's browser. If that fails too: with Tailscale, check the app is on and signed in to the same account; with a tunnel or proxy, check it points at <code>127.0.0.1:8080</code>; on the server, run <code>docker compose ps</code>.</td></tr>
+<tr><td>"Too many attempts"</td><td>Wait a minute and try again.</td></tr>
+<tr><td>A certificate error with your own self-signed certificate</td><td>Under <strong>Advanced</strong> on the Connect screen, enter the certificate's SHA-256 fingerprint. Options A to C give a trusted certificate and don't need this.</td></tr>
+<tr><td>The server keeps restarting</td><td>Run <code>docker compose logs server</code> to see why.</td></tr>
+<tr><td>Lost every device</td><td>Your data is still on the server. Make a new code with <code>docker compose exec server sshsync enroll-code</code>, connect a new device with it and enter your sync key and master passphrase.</td></tr>
+</table></div>
+
+<h2>More</h2>
+<ul>
+  <li>Want new-device codes sent to Telegram instead of reading them on the server? See "Codes by Telegram" in the <a href="https://github.com/cstone1983/synced-ssh-client/blob/main/server/README.md#codes-by-telegram-optional">server README</a>.</li>
+  <li>Prefer to build the server yourself, or run it without Docker? The <a href="https://github.com/cstone1983/synced-ssh-client/blob/main/server/README.md">server README</a> covers both.</li>
+  <li><a href="privacy.html">Privacy policy</a></li>
+</ul>
+</main>
+<script>
+// Copy buttons on the command blocks. Nothing is sent anywhere.
+document.querySelectorAll('pre').forEach(function (pre) {
+  if (!navigator.clipboard) return;
+  var b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'copy';
+  b.textContent = 'Copy';
+  b.addEventListener('click', function () {
+    navigator.clipboard.writeText(pre.querySelector('code').innerText).then(function () {
+      b.textContent = 'Copied';
+      setTimeout(function () { b.textContent = 'Copy'; }, 1500);
+    });
+  });
+  pre.appendChild(b);
+});
+</script>
+</body>
+</html>

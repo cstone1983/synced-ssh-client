@@ -1,0 +1,48 @@
+# SSH Sync server with Caddy in front, for your own domain. Setup guide:
+# https://cstone1983.github.io/synced-ssh-client/server.html
+#
+# Needs: a domain name pointing at this machine's public address, and ports
+# 80 and 443 forwarded to it. Caddy gets and renews the certificate itself.
+#
+#   echo "SSHSYNC_DOMAIN=sync.example.com" > .env
+#   docker compose up -d
+#   docker compose exec server sshsync enroll-code
+
+services:
+  server:
+    image: ghcr.io/cstone1983/sshsync-server:latest
+    restart: unless-stopped
+    # No published port: only Caddy, on the network below, can reach it.
+    environment:
+      SSHSYNC_DB_PATH: /data/sshsync.db
+      # The server port is not published, so the only thing that can connect
+      # is Caddy on this compose network. Trust its X-Forwarded-For so rate
+      # limits count per phone.
+      SSHSYNC_TRUSTED_PROXIES: "172.16.0.0/12,192.168.0.0/16,10.0.0.0/8"
+      SSHSYNC_LOG_LEVEL: INFO
+    volumes:
+      - sshsync-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [server]
+    command: ["caddy", "reverse-proxy", "--from", "${SSHSYNC_DOMAIN:?set SSHSYNC_DOMAIN in .env}", "--to", "server:8080"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  sshsync-data:
+  caddy-data:
+  caddy-config:

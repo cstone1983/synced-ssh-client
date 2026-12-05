@@ -141,6 +141,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(navigatorKey: navKey, home: const SyncScreen()));
       await tester.pump();
       expect(find.text('Connect to server'), findsOneWidget);
+      expect(find.text('How to set up a server'), findsOneWidget);
 
       // Pretend this device was set up for sync, then Pro lapses.
       App.i.store.kvSetJson('sync', {'url': 'https://sync.example'});

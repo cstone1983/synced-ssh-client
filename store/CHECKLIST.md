@@ -72,6 +72,13 @@ link). Twelve must stay opted in for 14 days in a row.
 
 ## After the first upload (not Friday)
 
+- **Sync server image** (before testers try server sync). The setup guide
+  (Pages site, "Run your own sync server") tells people to pull
+  `ghcr.io/cstone1983/sshsync-server`. Publish it once: push a tag
+  `server-v0.1.0` on main, or Actions > Server image > Run workflow. Then
+  make the package public (your GitHub profile > Packages > sshsync-server
+  > Package settings > Change visibility > Public). Details in
+  `docs/RELEASING.md`.
 - **Google Drive sync** (the app side is built; this is what turns it on).
   Google matches the Android app by package id and signing certificate, so
   this waits for the app signing SHA-1, which only exists after the first

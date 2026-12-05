@@ -1,13 +1,14 @@
 name: Store site
 
-# Publishes store/site/ (the privacy policy Play Console links to) with
-# GitHub Pages. One-time setup: Settings > Pages > Source: GitHub Actions.
+# Publishes store/site/ (the privacy policy Play Console links to, and the
+# sync server setup guide) with GitHub Pages, plus the guide's compose files
+# from server/deploy/ under /server/. One-time setup: Settings > Pages > Source: GitHub Actions.
 # The policy is then at https://cstone1983.github.io/synced-ssh-client/privacy.html
 
 on:
   push:
     branches: [main]
-    paths: ["store/site/**", ".github/workflows/pages.yml"]
+    paths: ["store/site/**", "server/deploy/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -32,9 +33,14 @@ jobs:
           if grep -rn "CONTACT_EMAIL" store/site; then
             echo "::error::Replace CONTACT_EMAIL in store/site/privacy.html first"; exit 1
           fi
+      - name: Assemble the site (pages + the setup guide's compose files)
+        run: |
+          mkdir -p _site/server
+          cp -r store/site/. _site/
+          cp server/deploy/docker-compose.yml server/deploy/docker-compose.caddy.yml _site/server/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: store/site
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4

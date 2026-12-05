@@ -70,6 +70,32 @@ jobs:
           SSHSYNC_TEST_URL=http://127.0.0.1:18080 SSHSYNC_TEST_CODE="$(cat "$RUNNER_TEMP/code")" \
             SSHSYNC_TEST_DB="$RUNNER_TEMP/data/sshsync.db" dart test -t integration
 
+  server-deploy:
+    # The copy-paste compose files from the setup guide, run against the image
+    # built here (tagged with the published name so nothing is pulled).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ghcr.io/cstone1983/sshsync-server:latest server
+      - name: Plain compose file (loopback port)
+        working-directory: server/deploy
+        run: |
+          docker compose -f docker-compose.yml up -d
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8080/healthz && break; sleep 1; done
+          curl -fs http://127.0.0.1:8080/healthz | grep -q '"ok"'
+          docker compose -f docker-compose.yml logs server | grep -qE '[A-HJKMNP-Z2-9]{5}-[A-HJKMNP-Z2-9]{5}'
+          docker compose -f docker-compose.yml exec -T server sshsync enroll-code | grep -qE '[A-HJKMNP-Z2-9]{5}-[A-HJKMNP-Z2-9]{5}'
+          docker compose -f docker-compose.yml down
+      - name: Caddy compose file (HTTPS from Caddy's local CA for "localhost")
+        working-directory: server/deploy
+        run: |
+          echo "SSHSYNC_DOMAIN=localhost" > .env
+          docker compose -f docker-compose.caddy.yml up -d
+          for i in $(seq 1 60); do curl -fsk https://localhost/healthz && break; sleep 1; done
+          curl -fsk https://localhost/healthz | grep -q '"ok"'
+          docker compose -f docker-compose.caddy.yml exec -T server sshsync enroll-code | grep -qE '[A-HJKMNP-Z2-9]{5}-[A-HJKMNP-Z2-9]{5}'
+          docker compose -f docker-compose.caddy.yml down
+
   android:
     runs-on: ubuntu-latest
     steps:

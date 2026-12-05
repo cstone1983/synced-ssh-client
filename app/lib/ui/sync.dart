@@ -190,6 +190,7 @@ class _SyncScreenState extends State<SyncScreen> {
                                   _loadDevices();
                                 },
                               ),
+                              const ServerGuideLink(),
                             ] else if (sync.configured) ...[
                               if (!locked && st?.errorCode == 'cloud_reset')
                                 FilledButton.icon(
