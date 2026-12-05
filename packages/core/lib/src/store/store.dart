@@ -346,6 +346,27 @@ class Store {
   void rebase(String id, int serverSeq) => db.execute(
       'UPDATE records SET server_seq=?, dirty=1 WHERE id=?', [serverSeq, id]);
 
+  /// The record with the highest server change number this device knows,
+  /// so the server can be asked whether it still has it (see
+  /// [SyncApi.pull]'s check). Null before anything was synced.
+  ({String id, int seq})? latestServerRecord() {
+    final rows = db.select(
+        'SELECT id, server_seq FROM records WHERE server_seq>0 '
+        'ORDER BY server_seq DESC LIMIT 1');
+    if (rows.isEmpty) return null;
+    return (id: rows.first['id'] as String, seq: rows.first['server_seq'] as int);
+  }
+
+  /// The server went back to an older copy (restored from a backup): forget
+  /// which server version each record was based on and mark everything to
+  /// send. The next full pull sets the versions again from what the server
+  /// has, and whatever it lost is sent again. What was last synced is kept,
+  /// so this raises no conflicts of its own.
+  void forgetServerSeqs() {
+    db.execute('UPDATE records SET server_seq=0, dirty=1');
+    _notify();
+  }
+
   /// Forget all server bookkeeping (used when pointing at a new server).
   void resetSyncState() {
     db.execute("UPDATE records SET synced='{}', server_seq=0, dirty=1");

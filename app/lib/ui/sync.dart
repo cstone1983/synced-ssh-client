@@ -153,6 +153,12 @@ class _SyncScreenState extends State<SyncScreen> {
                             const WarningBox('The server\'s copy of the vault keyslot could not be opened with this device\'s sync key. '
                                 'Hosts and keys still sync, but passphrase changes will not reach or leave this device, and new devices cannot join, until it is replaced.'),
                           ],
+                          if (st?.serverRestoredMs != null &&
+                              DateTime.now().millisecondsSinceEpoch - st!.serverRestoredMs! < const Duration(days: 7).inMilliseconds) ...[
+                            const SizedBox(height: 12),
+                            const WarningBox('The server went back to an older copy, probably restored from a backup. '
+                                'This device read everything again and sent back the changes the server had lost.'),
+                          ],
                           if (st?.phase == SyncPhase.revoked) ...[
                             const SizedBox(height: 12),
                             const WarningBox('Another device revoked this one. Local data is untouched. Disconnect, then enroll again or erase this device in Settings.'),

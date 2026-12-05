@@ -374,6 +374,89 @@ void main() {
     expect(server.records, isEmpty);
   });
 
+  group('server restored from an older backup', () {
+    test('a device that was ahead sends back what the server lost', () async {
+      final a = device('a'), b = device('b');
+      final kept = a.store.put('host', {'nickname': 'kept'});
+      await a.sync();
+      final backup = server.backup();
+
+      // After the backup: a new host and an edit, synced to the server.
+      final lost = a.store.put('host', {'nickname': 'lost'});
+      a.store.update(kept, {'nickname': 'kept, renamed'});
+      await a.sync();
+
+      server.restore(backup);
+      expect(await a.sync(), isTrue);
+      expect(a.engine.current.serverRestoredMs, isNotNull);
+      expect(a.store.pendingCount, 0);
+
+      // The server has everything again: a device starting now sees it.
+      expect(await b.sync(), isTrue);
+      expect(b.store.get(lost)!.str('nickname'), 'lost');
+      expect(b.store.get(kept)!.str('nickname'), 'kept, renamed');
+      expect(b.store.list('conflict'), isEmpty);
+      expect(a.store.list('conflict'), isEmpty);
+    });
+
+    test('caught even after other devices pushed past the old cursor', () async {
+      final a = device('a'), b = device('b');
+      a.store.put('host', {'nickname': 'one'});
+      await a.sync();
+      await b.sync();
+      final backup = server.backup();
+      for (var i = 0; i < 3; i++) {
+        a.store.put('host', {'nickname': 'a$i'});
+      }
+      await a.sync();
+
+      // Restored; then B, which never saw A's newer hosts, adds more than
+      // A had, so the server's head is past A's cursor again.
+      server.restore(backup);
+      final fromB = [for (var i = 0; i < 6; i++) b.store.put('host', {'nickname': 'b$i'})];
+      await b.sync();
+
+      expect(await a.sync(), isTrue);
+      expect(a.engine.current.serverRestoredMs, isNotNull);
+      for (final id in fromB) {
+        expect(a.store.get(id), isNotNull, reason: 'B\'s hosts reach A');
+      }
+      await b.sync();
+      expect(b.store.list('host').map((h) => h.str('nickname')).toSet(),
+          {'one', 'a0', 'a1', 'a2', 'b0', 'b1', 'b2', 'b3', 'b4', 'b5'});
+    });
+
+    test('a normal sync never looks like a restore', () async {
+      final a = device('a'), b = device('b');
+      final id = a.store.put('host', {'nickname': 'x'});
+      for (var i = 0; i < 3; i++) {
+        await a.sync();
+        await b.sync();
+        b.store.update(id, {'nickname': 'x$i'});
+      }
+      server.dropNextPushReply = true;
+      a.store.update(id, {'port': 2});
+      await a.sync();
+      await a.sync();
+      await b.sync();
+      expect(a.engine.current.serverRestoredMs, isNull);
+      expect(b.engine.current.serverRestoredMs, isNull);
+    });
+
+    test('an older server without the check still syncs as before', () async {
+      server.oldServer = true;
+      final a = device('a');
+      a.store.put('host', {'nickname': 'x'});
+      await a.sync();
+      final backup = server.backup();
+      a.store.put('host', {'nickname': 'y'});
+      await a.sync();
+      server.restore(backup);
+      expect(await a.sync(), isTrue);
+      expect(a.engine.current.serverRestoredMs, isNull);
+    });
+  });
+
   test('backup: round trip into a fresh vault, wrong passphrase and tampering fail', () async {
     final a = device('a');
     final cred = a.store.put('credential', {'label': 'l', 'username': 'u', 'password': 'pw-in-backup'});

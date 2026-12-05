@@ -184,7 +184,8 @@ class CloudSyncApi implements SyncApi {
   static String _cursor(Map<String, int> m) => jsonEncode({'v': 1, 'd': m});
 
   @override
-  Future<PullResult> pull(String since, {int limit = 200}) async {
+  Future<PullResult> pull(String since,
+      {int limit = 200, ({String id, int seq})? check}) async {
     final l = await _list();
     await _checkMarkers(l);
     if (_removed(l, deviceId)) {

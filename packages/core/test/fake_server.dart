@@ -9,6 +9,21 @@ class FakeServer {
   RemoteKeyslot? keyslot;
   bool offline = false;
 
+  /// Behave like a server from before 2026-12: no head, no went_back.
+  bool oldServer = false;
+
+  /// What a backup taken now would hold.
+  ({Map<String, RemoteChange> records, int seq}) backup() =>
+      (records: Map.of(records), seq: seq);
+
+  /// Put the server back to an earlier [backup].
+  void restore(({Map<String, RemoteChange> records, int seq}) b) {
+    records
+      ..clear()
+      ..addAll(b.records);
+    seq = b.seq;
+  }
+
   /// Apply the next push but lose the reply.
   bool dropNextPushReply = false;
   final revoked = <String>{};
@@ -40,14 +55,20 @@ class _Client implements SyncApi {
   }
 
   @override
-  Future<PullResult> pull(String cursor, {int limit = 200}) async {
+  Future<PullResult> pull(String cursor,
+      {int limit = 200, ({String id, int seq})? check}) async {
     _check();
     final since = int.tryParse(cursor) ?? 0;
     final all = s.records.values.where((r) => r.seq > since).toList()
       ..sort((a, b) => a.seq.compareTo(b.seq));
     final page = all.take(limit).toList();
+    final known = check == null ? null : s.records[check.id];
     return PullResult(
-        page, '${page.isEmpty ? since : page.last.seq}', all.length > page.length);
+        page, '${page.isEmpty ? since : page.last.seq}', all.length > page.length,
+        head: s.oldServer ? null : s.seq,
+        wentBack: !s.oldServer &&
+            (s.seq < since ||
+                (check != null && (known == null || known.seq < check.seq))));
   }
 
   @override
@@ -58,7 +79,9 @@ class _Client implements SyncApi {
     for (final i in items) {
       final cur = s.records[i.id];
       if ((cur?.seq ?? 0) != i.baseSeq) {
-        out.add(PushResult(i.id, false, cur!.seq, cur));
+        // Like the real server: seq 0 and an empty blob when it has none.
+        out.add(PushResult(i.id, false, cur?.seq ?? 0,
+            cur ?? RemoteChange(i.id, 0, false, Uint8List(0))));
       } else {
         s.records[i.id] = RemoteChange(i.id, ++s.seq, i.deleted, i.blob);
         out.add(PushResult(i.id, true, s.seq, null));

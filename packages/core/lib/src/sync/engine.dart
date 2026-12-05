@@ -20,6 +20,10 @@ class SyncStatus {
   /// The server's or cloud's error code for [error], when it gave one, such
   /// as 'cloud_reset' when the cloud copy was deleted.
   final String? errorCode;
+
+  /// When this device last found the server gone back to an older copy
+  /// (restored from a backup) and sent its own copy again, in ms.
+  final int? serverRestoredMs;
   final int pending;
 
   /// Server time minus device time, in ms (null if unknown).
@@ -36,6 +40,7 @@ class SyncStatus {
       {this.lastSuccessMs,
       this.error,
       this.errorCode,
+      this.serverRestoredMs,
       this.pending = 0,
       this.clockSkewMs,
       this.unreadable = 0,
@@ -84,6 +89,7 @@ class SyncEngine {
         lastSuccessMs: int.tryParse(store.kvGet('sync_last_success') ?? ''),
         error: error,
         errorCode: errorCode,
+        serverRestoredMs: int.tryParse(store.kvGet('server_restored') ?? ''),
         pending: store.pendingCount,
         clockSkewMs: skew,
         unreadable: unreadable,
@@ -264,8 +270,21 @@ class SyncEngine {
   Future<int> _pull() async {
     var cursor = store.kvGet('sync_cursor') ?? '';
     var unreadable = 0;
+    var restarted = false;
+    if (store.kvGet('server_went_back') == '1') {
+      restarted = true;
+      cursor = _startOver();
+    }
+    var check = restarted ? null : store.latestServerRecord();
     while (true) {
-      final r = await api.pull(cursor);
+      final r = await api.pull(cursor, check: check);
+      check = null;
+      if (!restarted && _wentBack(cursor, r)) {
+        restarted = true;
+        cursor = _startOver();
+        unreadable = 0;
+        continue;
+      }
       for (final c in r.changes) {
         if (!_mergeChange(c)) unreadable++;
       }
@@ -273,6 +292,35 @@ class SyncEngine {
       store.kvSet('sync_cursor', cursor);
       if (!r.hasMore) return unreadable;
     }
+  }
+
+  /// True when the server has gone back in time, which happens when it is
+  /// restored from an older backup: it no longer has the newest record this
+  /// device knows at that change number, its latest change number is below
+  /// where this device had read up to, or it shows a record at an older
+  /// version than this device already saw. Change numbers only ever grow
+  /// otherwise. Only for a server that reports its latest number
+  /// ([PullResult.head]); cloud storage has its own check.
+  bool _wentBack(String cursor, PullResult r) {
+    final head = r.head;
+    if (head == null) return false;
+    if (r.wentBack) return true;
+    if (head < (int.tryParse(cursor) ?? 0)) return true;
+    for (final c in r.changes) {
+      final row = store.syncRow(c.id);
+      if (row != null && c.seq < row.serverSeq) return true;
+    }
+    return false;
+  }
+
+  /// Read everything again from the start and send back what the server
+  /// lost. Returns the cursor to pull from.
+  String _startOver() {
+    store.forgetServerSeqs();
+    store.kvSet('sync_cursor', null);
+    store.kvSet('server_went_back', null);
+    store.kvSet('server_restored', '${DateTime.now().millisecondsSinceEpoch}');
+    return '';
   }
 
   Future<void> _push() async {
@@ -292,7 +340,14 @@ class SyncEngine {
         if (row == null) continue;
         if (res.ok) {
           store.markPushed(row.state, res.seq);
-        } else if (!_mergeChange(res.current!)) {
+          continue;
+        }
+        if (res.seq < row.serverSeq) {
+          // The server's copy is older than one this device already saw:
+          // it went back to an older backup. Read everything again next time.
+          store.kvSet('server_went_back', '1');
+        }
+        if (!_mergeChange(res.current!)) {
           // The server's copy is unreadable (not written by this vault) or
           // the server has no such record (seq 0, e.g. after a server
           // restore). Re-push on top of whatever it has.

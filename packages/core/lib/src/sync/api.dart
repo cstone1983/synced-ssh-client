@@ -59,7 +59,18 @@ class PullResult {
   /// server, a small JSON map for cloud storage.
   final String cursor;
   final bool hasMore;
-  PullResult(this.changes, this.cursor, this.hasMore);
+
+  /// The server's latest change number, when the server reports it (sync
+  /// server 2026-12 and later; never for cloud storage). Lets the engine
+  /// notice a server restored from an older backup.
+  final int? head;
+
+  /// The server no longer has [SyncApi.pull]'s `check` record at that
+  /// change number, or its head is behind the cursor: it was restored from
+  /// an older backup.
+  final bool wentBack;
+  PullResult(this.changes, this.cursor, this.hasMore,
+      {this.head, this.wentBack = false});
 }
 
 class DeviceInfo {
@@ -84,7 +95,11 @@ class RemoteKeyslot {
 
 /// What the sync engine needs from a server. Blobs are opaque ciphertext.
 abstract class SyncApi {
-  Future<PullResult> pull(String since, {int limit = 200});
+  /// [check] is a record this device knows the server stored at that change
+  /// number or later; a server that no longer has it says so in
+  /// [PullResult.wentBack]. Cloud storage ignores it.
+  Future<PullResult> pull(String since,
+      {int limit = 200, ({String id, int seq})? check});
   Future<List<PushResult>> push(List<PushItem> items);
   Future<RemoteKeyslot?> getKeyslot();
 
@@ -283,11 +298,16 @@ class HttpSyncApi implements SyncApi {
       j['seq'] as int, j['deleted'] as bool, base64.decode(j['blob'] as String));
 
   @override
-  Future<PullResult> pull(String since, {int limit = 200}) async {
-    final j = await _send('GET', '/v1/pull',
-        query: {'since': '${int.tryParse(since) ?? 0}', 'limit': '$limit'});
+  Future<PullResult> pull(String since,
+      {int limit = 200, ({String id, int seq})? check}) async {
+    final j = await _send('GET', '/v1/pull', query: {
+      'since': '${int.tryParse(since) ?? 0}',
+      'limit': '$limit',
+      if (check != null) ...{'check_id': check.id, 'check_seq': '${check.seq}'},
+    });
     return PullResult([for (final c in j['changes'] as List) _change(c as Map)],
-        '${j['cursor'] as int}', j['has_more'] as bool);
+        '${j['cursor'] as int}', j['has_more'] as bool,
+        head: j['head'] as int?, wentBack: j['went_back'] == true);
   }
 
   @override
