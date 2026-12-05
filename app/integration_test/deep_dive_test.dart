@@ -75,7 +75,7 @@ Future<bool> answerPassword(String password, {Duration timeout = const Duration(
       await tapDialog('Connect');
       return true;
     }
-    await T.pump(const Duration(milliseconds: 150));
+    await pump(const Duration(milliseconds: 150));
   }
   return false;
 }
@@ -90,7 +90,7 @@ Future<bool> trustIfAsked({Duration timeout = const Duration(seconds: 25)}) asyn
       return true;
     }
     if (current?.state == SessionState.connected) return false;
-    await T.pump(const Duration(milliseconds: 150));
+    await pump(const Duration(milliseconds: 150));
   }
   return false;
 }

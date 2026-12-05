@@ -6,6 +6,7 @@
 // the emulator reaches at 10.0.2.2, runs throwaway servers: see
 // tests/emulator/start_servers.sh.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -95,6 +96,7 @@ class Report {
   static Future<void> upload(String name, List<int> bytes) => _queue = _queue.then((_) async {
         try {
           final rq = await _http.postUrl(Uri.parse('$controlUrl/upload/$suite/$name'));
+          rq.contentLength = bytes.length;
           rq.add(bytes);
           await (await rq.close()).drain<void>().timeout(const Duration(seconds: 30));
         } catch (_) {}
@@ -142,10 +144,19 @@ Future<bool> step(String area, String name, Future<void> Function() body,
   // ignore: avoid_print
   print('START [$area] $name');
   final sw = Stopwatch()..start();
+  final gen = ++_stepGen;
+  Future<void>? running;
   try {
-    await body().timeout(timeout);
+    running = runZoned(body, zoneValues: {#deepDiveStep: gen});
+    await running!.timeout(timeout);
     r.status = 'pass';
   } catch (e, st) {
+    if (e is TimeoutException && running != null) {
+      // The body goes on in the background: make its next pump throw, and
+      // wait for it to get there, so two steps never drive the app at once.
+      _stepGen++;
+      await running.then((_) {}, onError: (_) {}).timeout(const Duration(seconds: 30), onTimeout: () {});
+    }
     r.status = 'fail';
     final lines = st.toString().split('\n').where((l) => l.contains('integration_test/')).take(4).join('\n');
     r.error = '$e\n$lines'.trim();
@@ -186,7 +197,7 @@ void check(bool ok, String message) {
 /// Saves what Flutter is drawing, at half resolution. Works on screens that
 /// block system screenshots (the app sets FLAG_SECURE on vault screens).
 Future<void> shot(String name) async {
-  await T.pump(const Duration(milliseconds: 50));
+  await pump(const Duration(milliseconds: 50));
   final file = Report.nextShotName(name);
   try {
     final rv = T.binding.renderViews.first;
@@ -208,27 +219,63 @@ Future<void> shot(String name) async {
 
 // ---------------------------------------------------------------- UI driving
 
+int _stepGen = 0;
+
+/// The step this code runs in was abandoned after its time ran out.
+class Abandoned implements Exception {
+  @override
+  String toString() => 'step abandoned after its time limit';
+}
+
+/// One frame, as T.pump, but safe to call when the app is in the
+/// background (no frames come then, and T.pump would wait for ever) and
+/// stopping a step that ran out of time.
+Future<void> pump([Duration? d]) async {
+  final g = Zone.current[#deepDiveStep];
+  if (g != null && g != _stepGen) throw Abandoned();
+  final s = WidgetsBinding.instance.lifecycleState;
+  if (s == AppLifecycleState.paused || s == AppLifecycleState.hidden || s == AppLifecycleState.detached) {
+    await Future<void>.delayed(d ?? const Duration(milliseconds: 100));
+    return;
+  }
+  await T.pump(d);
+}
+
 Future<void> settle([int ms = 400]) async {
   final end = DateTime.now().add(Duration(milliseconds: ms));
   do {
-    await T.pump(const Duration(milliseconds: 50));
+    await pump(const Duration(milliseconds: 50));
   } while (DateTime.now().isBefore(end));
 }
 
 Future<void> waitFor(Finder f, {Duration timeout = const Duration(seconds: 20), String? what}) async {
   final end = DateTime.now().add(timeout);
   while (f.evaluate().isEmpty) {
-    if (DateTime.now().isAfter(end)) throw Check('Did not see ${what ?? f.describeMatch(Plurality.one)} within ${timeout.inSeconds} s');
-    await T.pump(const Duration(milliseconds: 100));
+    if (DateTime.now().isAfter(end)) {
+      throw Check('Did not see ${what ?? f.describeMatch(Plurality.one)} within ${timeout.inSeconds} s. ${onScreen()}');
+    }
+    await pump(const Duration(milliseconds: 100));
   }
-  await T.pump();
+  await pump();
+}
+
+/// What the screen says, for failure messages: the top route's texts.
+String onScreen() {
+  final seen = <String>[];
+  for (final e in find.byType(Text).hitTestable().evaluate()) {
+    final w = e.widget as Text;
+    final t = (w.data ?? w.textSpan?.toPlainText() ?? '').replaceAll('\n', ' ').trim();
+    if (t.isNotEmpty && !seen.contains(t)) seen.add(t);
+    if (seen.length >= 30) break;
+  }
+  return 'On screen: ${seen.isEmpty ? '(no text)' : seen.map((t) => '"$t"').join(', ')}';
 }
 
 Future<void> waitGone(Finder f, {Duration timeout = const Duration(seconds: 20), String? what}) async {
   final end = DateTime.now().add(timeout);
   while (f.evaluate().isNotEmpty) {
     if (DateTime.now().isAfter(end)) throw Check('${what ?? f.describeMatch(Plurality.one)} was still there after ${timeout.inSeconds} s');
-    await T.pump(const Duration(milliseconds: 100));
+    await pump(const Duration(milliseconds: 100));
   }
 }
 
@@ -236,7 +283,7 @@ Future<void> waitUntil(bool Function() ok, String what, {Duration timeout = cons
   final end = DateTime.now().add(timeout);
   while (!ok()) {
     if (DateTime.now().isAfter(end)) throw Check('Timed out after ${timeout.inSeconds} s waiting for: $what');
-    await T.pump(const Duration(milliseconds: 100));
+    await pump(const Duration(milliseconds: 100));
   }
 }
 
@@ -250,7 +297,7 @@ Future<void> tap(Finder f, {int settleMs = 400}) async {
   await waitFor(f);
   try {
     await T.ensureVisible(f.first);
-    await T.pump();
+    await pump();
   } catch (_) {}
   await T.tap(f.first, warnIfMissed: false);
   await settle(settleMs);
@@ -264,7 +311,7 @@ Future<void> enter(Finder f, String value) async {
     await T.ensureVisible(f.first);
   } catch (_) {}
   await T.tap(f.first, warnIfMissed: false);
-  await T.pump();
+  await pump();
   await T.enterText(f.first, value);
   await settle(200);
 }
@@ -328,12 +375,12 @@ Future<void> waitConnected(TerminalSession s, {Duration timeout = const Duration
 /// Types into the terminal the way the on-screen keyboard does.
 Future<void> type(TerminalSession s, String text) async {
   Terms.of(s).terminal.textInput(text);
-  await T.pump(const Duration(milliseconds: 50));
+  await pump(const Duration(milliseconds: 50));
 }
 
 Future<void> enterKey(TerminalSession s) async {
   Terms.of(s).terminal.keyInput(TerminalKey.enter);
-  await T.pump(const Duration(milliseconds: 50));
+  await pump(const Duration(milliseconds: 50));
 }
 
 Future<void> typeLine(TerminalSession s, String line) async {
@@ -377,7 +424,11 @@ final _http = HttpClient()..connectionTimeout = const Duration(seconds: 10);
 Future<Map<String, dynamic>> control(String path, {String? body, String method = 'GET', Map<String, String>? headers}) async {
   final rq = await _http.openUrl(method, Uri.parse('$controlUrl$path'));
   headers?.forEach(rq.headers.set);
-  if (body != null) rq.write(body);
+  // Python's http.server reads a body only by its Content-Length (not
+  // chunked), so always send one.
+  final bytes = utf8.encode(body ?? '');
+  rq.contentLength = bytes.length;
+  rq.add(bytes);
   final rs = await rq.close().timeout(const Duration(seconds: 90));
   final text = await rs.transform(utf8.decoder).join();
   if (rs.statusCode >= 300) throw Check('control $path answered ${rs.statusCode}: $text');
@@ -456,7 +507,7 @@ Future<void> enrollSlot() async {
     note('waiting ${wait.inSeconds} s for the server\'s enrollment limit');
     final end = DateTime.now().add(wait);
     while (DateTime.now().isBefore(end)) {
-      await T.pump(const Duration(milliseconds: 200));
+      await pump(const Duration(milliseconds: 200));
     }
     _enrolls.removeWhere((t) => DateTime.now().difference(t) > const Duration(seconds: 62));
   }

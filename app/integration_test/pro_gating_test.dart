@@ -92,7 +92,7 @@ Future<void> proChecks() async {
     await tap(tip('Connect'), settleMs: 300);
     final s = current!;
     for (var i = 0; i < 100 && find.text('Trust and connect').evaluate().isEmpty; i++) {
-      await T.pump(const Duration(milliseconds: 150));
+      await pump(const Duration(milliseconds: 150));
     }
     await tap(find.text('Trust and connect'));
     await waitFor(find.textContaining('Password for'), timeout: const Duration(seconds: 25));
