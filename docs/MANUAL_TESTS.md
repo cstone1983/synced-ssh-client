@@ -39,7 +39,7 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] Press Home, wait 10 minutes with the screen off, return: the session is still alive (`date` responds).
 - [ ] With a session open, swipe the app away from recents. The notification stays. Tap it (or open the app): the same session is there, still connected (`date` responds), and the vault is locked or not as auto-lock says.
 - [ ] With no session open, swipe the app away, open it: it starts fresh, on the unlock screen.
-- [ ] After a swipe-away with a session open, the vault, credential and add-device screens still block screenshots.
+- [ ] After a swipe-away with a session open, "Block screenshots everywhere" still blocks screenshots if it is on.
 - [ ] Turn off Wi-Fi: the session shows a disconnected banner with Reconnect. With "Reconnect automatically" on, it retries with growing delays.
 
 ## Port forwarding
@@ -56,7 +56,7 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] Android: add a fingerprint in the phone's Settings, open the app: it says fingerprint unlock was reset, the passphrase works, the switch is off in Settings, and sync still works (its token was not touched).
 - [ ] Android 12+: Settings > System > Backup (or a new-phone transfer) carries no SSH Sync data.
 - [ ] Android: try a plain `http://` LAN sync server with the insecure switch on. Note whether Android blocks it.
-- [ ] Android: screenshots of the vault, credential and add-device screens are blocked and the app is blank in recents while locked.
+- [ ] Android: with "Block screenshots everywhere" off, a screenshot and a screen recording work on every screen, terminal included. Turn it on: both are blocked and the app is blank in recents.
 - [ ] Change the master passphrase; old one refused, new one works.
 - [ ] Export a backup, erase the device, create a new vault, import the backup: everything returns.
 

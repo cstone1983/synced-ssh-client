@@ -35,8 +35,13 @@ class Native {
     }
   }
 
-  /// FLAG_SECURE: blocks screenshots and hides the app in the recents view.
+  /// The last value passed to [setSecure], for tests.
+  static bool? lastSecure;
+
+  /// FLAG_SECURE: blocks screenshots and screen recording, and hides the app
+  /// in the recents view.
   static Future<void> setSecure(bool on) async {
+    lastSecure = on;
     if (!Platform.isAndroid) return;
     try {
       await _ch.invokeMethod('setSecure', on);

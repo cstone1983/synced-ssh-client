@@ -44,7 +44,7 @@ KEYS AND SECURITY
 • Import OpenSSH and PuTTY (.ppk) keys, encrypted or not
 • Host key checking: trust on first use, and a clear warning if a host key changes
 • Master passphrase (Argon2id) with optional fingerprint unlock and auto-lock
-• Screenshots blocked on the vault and credential screens
+• Optional setting to block screenshots and screen recording
 • Encrypted backup file you can restore on a new phone
 
 FOR REAL SERVER WORK

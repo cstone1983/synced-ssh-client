@@ -74,12 +74,7 @@ class _SshSyncAppState extends State<SshSyncApp> with WidgetsBindingObserver {
     setState(() {});
   }
 
-  void _applySecure() {
-    // The lock screen is always protected; the rest follows the setting.
-    // Vault and credential screens turn it on themselves.
-    secureDepth.base = !app.unlocked || app.setting<bool>('secure_everywhere');
-    secureDepth.apply();
-  }
+  void _applySecure() => Native.setSecure(blockScreenshots(app));
 
   /// Auto-lock: after the configured time away from the app, wipe the key.
   /// On Android "away" is backgrounded; on desktop it is minimised/hidden
@@ -125,39 +120,9 @@ class _SshSyncAppState extends State<SshSyncApp> with WidgetsBindingObserver {
   }
 }
 
-/// Counts screens that asked for FLAG_SECURE so it turns off only when the
-/// last one closes.
-class SecureDepth {
-  bool base = false;
-  int count = 0;
-  void apply() => Native.setSecure(base || count > 0);
-}
-
-final secureDepth = SecureDepth();
-
-/// Wrap a screen that shows secrets: no screenshots, hidden in recents.
-class Secure extends StatefulWidget {
-  final Widget child;
-  const Secure({super.key, required this.child});
-  @override
-  State<Secure> createState() => _SecureState();
-}
-
-class _SecureState extends State<Secure> {
-  @override
-  void initState() {
-    super.initState();
-    secureDepth.count++;
-    secureDepth.apply();
-  }
-
-  @override
-  void dispose() {
-    secureDepth.count--;
-    secureDepth.apply();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
-}
+/// Whether Android should block screenshots and screen recording (and blank
+/// the app in the recents view): only when "Block screenshots everywhere" is
+/// on in Settings. It used to be on for the vault, credential and add-device
+/// screens too, but those stay built in the background tabs, so it ended up
+/// on across the whole app and stopped any screen recording.
+bool blockScreenshots(App app) => app.setting<bool>('secure_everywhere');

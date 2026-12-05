@@ -190,7 +190,8 @@ class SettingsScreen extends StatelessWidget {
                     if (Platform.isAndroid)
                       SwitchListTile(
                           title: const Text('Block screenshots everywhere'),
-                          subtitle: const Text('Vault, credential and enrollment screens are always protected'),
+                          subtitle: const Text('Also blocks screen recording and hides the app in recent apps. Off: screenshots and recording are allowed.'),
+                          isThreeLine: true,
                           value: app.setting<bool>('secure_everywhere'),
                           onChanged: (v) => app.setSetting('secure_everywhere', v)),
                     ListTile(title: const Text('Change master passphrase'), trailing: const Icon(Icons.chevron_right), onTap: () => _changePassphrase(context)),
