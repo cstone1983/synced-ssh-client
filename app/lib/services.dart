@@ -129,6 +129,7 @@ class App extends ChangeNotifier {
     _cacheSettings();
     // Before sync starts, so its first run takes it along.
     _sharePro(pro.entitlement);
+    unawaited(pro.refreshIfStale());
     pro.readVault(store);
     sync.onUnlock();
     notifyListeners();

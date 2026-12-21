@@ -27,9 +27,10 @@ $server = Join-Path $env:GITHUB_WORKSPACE 'server'
 Push-Location $server
 uv sync --quiet
 Pop-Location
-Start-Process -FilePath "$server\.venv\Scripts\python.exe" -WorkingDirectory $server -WindowStyle Hidden `
-  -ArgumentList '-m','uvicorn','app.main:create_app','--factory','--host','127.0.0.1','--port','8080','--no-access-log' `
-  -RedirectStandardOutput "$data\out.log" -RedirectStandardError "$data\err.log"
+# Through cmd, so the output goes straight to files: with PowerShell's own
+# redirection the server loses its output, and dies, when this step ends.
+Start-Process cmd -WorkingDirectory $server -WindowStyle Hidden -ArgumentList ('/c "' +
+  ".venv\Scripts\python.exe -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8080 --no-access-log > `"$data\out.log`" 2> `"$data\err.log`"" + '"')
 
 for ($i = 0; $i -lt 60; $i++) {
   try { if ((Invoke-WebRequest 'http://127.0.0.1:8080/healthz' -UseBasicParsing).StatusCode -eq 200) { break } } catch {}
@@ -37,3 +38,5 @@ for ($i = 0; $i -lt 60; $i++) {
 }
 (Invoke-WebRequest 'http://127.0.0.1:8080/healthz' -UseBasicParsing).Content
 if (-not (Test-NetConnection 127.0.0.1 -Port 22).TcpTestSucceeded) { throw 'sshd is not listening' }
+ssh -V
+ssh-keyscan -T 10 127.0.0.1

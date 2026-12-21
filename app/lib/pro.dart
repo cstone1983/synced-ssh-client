@@ -161,6 +161,17 @@ class ProService extends ChangeNotifier {
     _apply(Entitlement.fromPurchases(r.pastPurchases.map(recordOf), DateTime.now()));
   }
 
+  /// Asks Play again if its last answer is half a day old. An app that is
+  /// left running would otherwise never renew what it tells the vault.
+  Future<void> refreshIfStale() async {
+    if (!sells || !available) return;
+    final at = entitlement.checkedAt;
+    if (at != null && DateTime.now().difference(at) < const Duration(hours: 12)) return;
+    try {
+      await refresh();
+    } catch (_) {}
+  }
+
   static PurchaseRecord recordOf(PurchaseDetails p) => PurchaseRecord(
         p.productID,
         switch (p.status) {
