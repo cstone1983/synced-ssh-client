@@ -370,6 +370,7 @@ class Store {
   /// Forget all server bookkeeping (used when pointing at a new server).
   void resetSyncState() {
     db.execute("UPDATE records SET synced='{}', server_seq=0, dirty=1");
+    kvSet('look_cursor', null);
     _notify();
   }
 

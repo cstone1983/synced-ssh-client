@@ -779,14 +779,17 @@ class SessionManager {
     });
   }
 
-  /// Opens a session for a saved host.
-  TerminalSession openHost(Rec host, {int defaultKeepalive = 30}) {
+  /// Opens a session for a saved host, with its port forwards unless
+  /// [withForwards] is false.
+  TerminalSession openHost(Rec host,
+      {int defaultKeepalive = 30, bool withForwards = true}) {
     final spec =
         ConnectSpec.fromHost(store, host, defaultKeepalive: defaultKeepalive);
     return open(spec,
         hostId: host.id,
         forwards: [
-          for (final f in host.list<Map>('forwards')) ForwardSpec.fromJson(f)
+          if (withForwards)
+            for (final f in host.list<Map>('forwards')) ForwardSpec.fromJson(f)
         ],
         startupCommand: host.get<String>('startup_command'),
         encoding: host.str('encoding', 'utf8'),

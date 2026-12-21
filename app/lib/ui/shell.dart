@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
 import '../services.dart';
@@ -30,12 +31,14 @@ class _AppShellState extends State<AppShell> {
   int get index => _index;
   set index(int v) => _index = _remembered = v;
   final quickFocus = FocusNode();
+  final _sessions = GlobalKey<SessionsViewState>();
 
   App get app => App.i;
 
   @override
   void initState() {
     super.initState();
+    if (!Platform.isAndroid) HardwareKeyboard.instance.addHandler(_shortcut);
     if (Platform.isWindows) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) checkForUpdatesOnStart(context);
@@ -57,6 +60,52 @@ class _AppShellState extends State<AppShell> {
         ));
       });
     }
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_shortcut);
+    quickFocus.dispose();
+    super.dispose();
+  }
+
+  void _quickConnect() {
+    if (index != 0) setState(() => index = 0);
+    quickFocus.requestFocus();
+  }
+
+  void _showSessions() {
+    setState(() => index = MediaQuery.sizeOf(context).width >= 900 ? 0 : 1);
+    focusCurrentTerminal();
+  }
+
+  /// Desktop: the session shortcuts work wherever the keyboard is. In a
+  /// terminal, the terminal handles them itself (all but locking).
+  bool _shortcut(KeyEvent e) {
+    if (e is! KeyDownEvent || !mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    final hk = HardwareKeyboard.instance;
+    if (!hk.isControlPressed || hk.isAltPressed) return false;
+    final k = e.logicalKey;
+    if (hk.isShiftPressed && k == LogicalKeyboardKey.keyL) {
+      app.lock();
+      return true;
+    }
+    if (terminalHasFocus) return false;
+    if (hk.isShiftPressed && k == LogicalKeyboardKey.keyT) {
+      _quickConnect();
+      return true;
+    }
+    if (app.sessions.sessions.isEmpty) return false;
+    if (k == LogicalKeyboardKey.tab) {
+      _showSessions();
+      _sessions.currentState?.step(hk.isShiftPressed ? -1 : 1);
+      return true;
+    }
+    if (hk.isShiftPressed && k == LogicalKeyboardKey.keyW) {
+      _sessions.currentState?.closeCurrent();
+      return true;
+    }
+    return false;
   }
 
   void _newHost() => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const HostEditor()));
@@ -88,8 +137,8 @@ class _AppShellState extends State<AppShell> {
         top: i == 1,
         bottom: false,
         child: IndexedStack(index: i, children: [
-          HostsPane(onConnected: () => setState(() => index = 1)),
-          const SessionsView(wide: false),
+          HostsPane(quickFocus: quickFocus, onConnected: _showSessions),
+          SessionsView(key: _sessions, wide: false, onNewTab: _quickConnect),
           const VaultScreen(),
           const SyncScreen(),
         ]),
@@ -143,7 +192,7 @@ class _AppShellState extends State<AppShell> {
           SizedBox(
             width: 340,
             child: Column(children: [
-              Expanded(child: HostsPane(quickFocus: quickFocus, onConnected: () => setState(() => index = 0))),
+              Expanded(child: HostsPane(quickFocus: quickFocus, onConnected: _showSessions)),
               Padding(
                 padding: const EdgeInsets.all(12),
                 child: SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: _newHost, icon: const Icon(Icons.add), label: const Text('New host'))),
@@ -153,7 +202,7 @@ class _AppShellState extends State<AppShell> {
           VerticalDivider(width: 1, color: scheme.outlineVariant),
           Expanded(
             child: IndexedStack(index: switch (i) { 2 => 1, 3 => 2, 4 => 3, _ => 0 }, children: [
-              SessionsView(wide: true, onNewTab: quickFocus.requestFocus),
+              SessionsView(key: _sessions, wide: true, onNewTab: _quickConnect),
               const VaultScreen(),
               const SyncScreen(),
               const SettingsScreen(),

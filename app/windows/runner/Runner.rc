@@ -89,11 +89,14 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
+            // CompanyName and ProductName name the data folder
+            // (%APPDATA%\\dev.sshsync\\sshsync, path_provider). Changing
+            // either would make an update start with an empty vault.
             VALUE "CompanyName", "dev.sshsync" "\0"
-            VALUE "FileDescription", "sshsync" "\0"
+            VALUE "FileDescription", "SSH Sync" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "sshsync" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 dev.sshsync. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 SSH Sync" "\0"
             VALUE "OriginalFilename", "sshsync.exe" "\0"
             VALUE "ProductName", "sshsync" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"

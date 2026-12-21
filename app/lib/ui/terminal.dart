@@ -12,6 +12,7 @@ import 'package:xterm/xterm.dart';
 import '../services.dart';
 import '../theme.dart';
 import 'dialogs.dart';
+import 'pro.dart';
 
 /// The terminal emulator state for one session. Lives outside the widget
 /// tree so scrollback survives switching screens and locking.
@@ -75,6 +76,51 @@ class Term {
     return switch (k) {
       TerminalKey.pageUp => '\x1b[5;$n~',
       TerminalKey.pageDown => '\x1b[6;$n~',
+      _ => null,
+    };
+  }
+
+  /// Desktop: the bytes for a key pressed with Ctrl or Alt that the terminal
+  /// library gets wrong or leaves out, or null to let it handle the key.
+  ///
+  /// - Alt+key is Esc and the key as typed. The library only knows letters,
+  ///   and sends them upper case, so Alt+. (last argument in bash) and
+  ///   Alt+letter in Emacs or Vim didn't work.
+  /// - Ctrl with [ \ ] ^ _ / and Space are control codes too: Ctrl+\ quits a
+  ///   program, Ctrl+Space is Emacs' mark and a common tmux prefix.
+  /// - Alt+arrows must not look like Ctrl+arrows.
+  static String? desktopKey(LogicalKeyboardKey key, String? character,
+      {required bool ctrl, required bool alt, required bool shift}) {
+    if (!shift && (ctrl || alt)) {
+      final k = switch (key) {
+        LogicalKeyboardKey.arrowUp => TerminalKey.arrowUp,
+        LogicalKeyboardKey.arrowDown => TerminalKey.arrowDown,
+        LogicalKeyboardKey.arrowLeft => TerminalKey.arrowLeft,
+        LogicalKeyboardKey.arrowRight => TerminalKey.arrowRight,
+        _ => null,
+      };
+      if (k != null) return modifiedKey(k, ctrl: ctrl, alt: alt);
+    }
+    // Ctrl+Alt is AltGr on many layouts: it types, see _onKey.
+    if (ctrl == alt) return null;
+    // Printable keys carry a one-character label, in upper case.
+    final label = key.keyLabel;
+    if (label.length != 1) return null;
+    if (alt) {
+      final typed = character != null && character.length == 1 && character.codeUnitAt(0) >= 0x20 && character != '\x7f'
+          ? character
+          : (shift ? label : label.toLowerCase());
+      return '\x1b$typed';
+    }
+    return switch (label) {
+      '[' => '\x1b',
+      '\\' => '\x1c',
+      ']' => '\x1d',
+      '^' => '\x1e',
+      '6' when shift => '\x1e',
+      '/' || '_' => '\x1f',
+      '-' when shift => '\x1f',
+      ' ' => '\x00',
       _ => null,
     };
   }
@@ -253,6 +299,7 @@ class TerminalPane extends StatefulWidget {
 class _TerminalPaneState extends State<TerminalPane> {
   final _pointers = <int, Offset>{};
   double? _pinchStart, _pinchFont;
+  final _scroll = ScrollController();
 
   /// Touch long-press: where and when the one finger went down. Holding
   /// selects a word (the terminal does that); letting go opens the
@@ -271,7 +318,26 @@ class _TerminalPaneState extends State<TerminalPane> {
   @override
   void dispose() {
     _pressTimer?.cancel();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  /// Shift+PgUp/PgDn/Home/End look through the scrollback, as in other
+  /// terminals. A full-screen program (vim, less) has none and gets the key.
+  bool _scrollKey(LogicalKeyboardKey k) {
+    if (term.terminal.isUsingAltBuffer || !_scroll.hasClients) return false;
+    final p = _scroll.position;
+    final page = p.viewportDimension * 0.9;
+    final to = switch (k) {
+      LogicalKeyboardKey.pageUp => p.pixels - page,
+      LogicalKeyboardKey.pageDown => p.pixels + page,
+      LogicalKeyboardKey.home => p.minScrollExtent,
+      LogicalKeyboardKey.end => p.maxScrollExtent,
+      _ => null,
+    };
+    if (to == null) return false;
+    _scroll.jumpTo(to.clamp(p.minScrollExtent, p.maxScrollExtent));
+    return true;
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
@@ -287,13 +353,48 @@ class _TerminalPaneState extends State<TerminalPane> {
         term.paste(context);
         return KeyEventResult.handled;
       }
+      // Locking: the app's frame does it (ui/shell.dart).
+      if (!_touch && k == LogicalKeyboardKey.keyL) return KeyEventResult.handled;
+      if (!_touch && k == LogicalKeyboardKey.keyA) {
+        term.selectAll();
+        return KeyEventResult.handled;
+      }
+    }
+    final onlyShift = hk.isShiftPressed && !hk.isControlPressed && !hk.isAltPressed;
+    if (onlyShift && _scrollKey(k)) return KeyEventResult.handled;
+    if (!_touch) {
+      final onlyCtrl = hk.isControlPressed && !hk.isShiftPressed && !hk.isAltPressed;
+      // As in Windows Terminal: Ctrl+C copies when text is selected and
+      // interrupts otherwise; Ctrl+V pastes, with the same checks as the
+      // menu; Ctrl+A goes to the shell (start of line, tmux and screen).
+      if (onlyCtrl && k == LogicalKeyboardKey.keyC && (term.selectedText?.isNotEmpty ?? false)) {
+        if (e is KeyDownEvent) term.copy(context);
+        return KeyEventResult.handled;
+      }
+      if ((onlyCtrl && k == LogicalKeyboardKey.keyV) || (onlyShift && k == LogicalKeyboardKey.insert)) {
+        if (e is KeyDownEvent) term.paste(context);
+        return KeyEventResult.handled;
+      }
+      if (onlyCtrl && k == LogicalKeyboardKey.insert) {
+        if (e is KeyDownEvent) term.copy(context);
+        return KeyEventResult.handled;
+      }
+      if (onlyCtrl && (k == LogicalKeyboardKey.digit0 || k == LogicalKeyboardKey.numpad0)) {
+        _setFont(14);
+        return KeyEventResult.handled;
+      }
+      // Windows' own: Alt+F4 closes the window, Alt+Space opens its menu.
+      // Not handled here and not sent to the shell either.
+      if (hk.isAltPressed && !hk.isControlPressed && (k == LogicalKeyboardKey.f4 || k == LogicalKeyboardKey.space)) {
+        return KeyEventResult.skipRemainingHandlers;
+      }
     }
     if (hk.isControlPressed) {
-      if (k == LogicalKeyboardKey.equal || k == LogicalKeyboardKey.add) {
+      if (k == LogicalKeyboardKey.equal || k == LogicalKeyboardKey.add || k == LogicalKeyboardKey.numpadAdd) {
         _setFont(_font + 1);
         return KeyEventResult.handled;
       }
-      if (k == LogicalKeyboardKey.minus) {
+      if ((k == LogicalKeyboardKey.minus && !hk.isShiftPressed) || k == LogicalKeyboardKey.numpadSubtract) {
         _setFont(_font - 1);
         return KeyEventResult.handled;
       }
@@ -323,6 +424,11 @@ class _TerminalPaneState extends State<TerminalPane> {
           term.terminal.textInput(ch);
           return KeyEventResult.handled;
         }
+      }
+      final bytes = Term.desktopKey(k, ch, ctrl: ctrl, alt: alt, shift: hk.isShiftPressed);
+      if (bytes != null) {
+        term.send(bytes);
+        return KeyEventResult.handled;
       }
     }
     return KeyEventResult.ignored;
@@ -384,7 +490,9 @@ class _TerminalPaneState extends State<TerminalPane> {
   @override
   Widget build(BuildContext context) {
     final s = widget.session;
-    final theme = (terminalThemes[App.i.setting<String>('term_theme')] ?? terminalThemes['default']!).$2;
+    final theme = (terminalThemes[App.i.pro.allows(ProFeature.themes) ? App.i.setting<String>('term_theme') : 'default'] ??
+            terminalThemes['default']!)
+        .$2;
     return Column(children: [
       if (s.state != SessionState.connected) _StatusBanner(s),
       if (s.forwards.isNotEmpty) _Forwards(s),
@@ -435,6 +543,10 @@ class _TerminalPaneState extends State<TerminalPane> {
               key: _view,
               controller: term.controller,
               focusNode: term.focus,
+              scrollController: _scroll,
+              // The library's own Ctrl+V skips the paste checks and its
+              // Ctrl+A selects instead of reaching the shell: see _onKey.
+              shortcuts: _touch ? null : const {},
               autofocus: widget.autofocus,
               theme: theme,
               textStyle: TerminalStyle(fontFamily: mono, fontSize: _font),
@@ -743,6 +855,21 @@ class SessionsView extends StatefulWidget {
 /// Which session is in front; shared so "connect" can bring a tab forward.
 final currentSession = ValueNotifier<String?>(null);
 
+/// Desktop: puts the keyboard in the session in front, once it is on screen.
+/// Its own autofocus doesn't, when a text field had the keyboard before.
+void focusCurrentTerminal() {
+  if (touchLayoutOverride ?? Platform.isAndroid) return;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final all = App.i.sessions.sessions;
+    if (all.isEmpty) return;
+    final s = all.firstWhere((s) => s.id == currentSession.value, orElse: () => all.last);
+    Terms.of(s).focus.requestFocus();
+  });
+}
+
+/// Whether a terminal has the keyboard, and so handles its own shortcuts.
+bool get terminalHasFocus => Terms._all.values.any((t) => t.focus.hasFocus);
+
 class SessionsViewState extends State<SessionsView> {
   bool split = false;
   String? secondId;
@@ -754,11 +881,18 @@ class SessionsViewState extends State<SessionsView> {
     return all.firstWhere((s) => s.id == currentSession.value, orElse: () => all.last);
   }
 
-  void _step(int by) {
+  /// Next (1) or previous (-1) tab.
+  void step(int by) {
     final cur = current;
     if (cur == null) return;
     final i = (all.indexOf(cur) + by) % all.length;
     currentSession.value = all[i < 0 ? i + all.length : i].id;
+    focusCurrentTerminal();
+  }
+
+  void closeCurrent() {
+    final c = current;
+    if (c != null) _close(c);
   }
 
   void _close(TerminalSession s) async {
@@ -767,6 +901,7 @@ class SessionsViewState extends State<SessionsView> {
       return;
     }
     App.i.sessions.close(s);
+    if (all.isNotEmpty) focusCurrentTerminal();
   }
 
   KeyEventResult _shortcut(KeyEvent e) {
@@ -774,12 +909,11 @@ class SessionsViewState extends State<SessionsView> {
     if (!hk.isControlPressed) return KeyEventResult.ignored;
     final k = e.logicalKey;
     if (k == LogicalKeyboardKey.tab) {
-      _step(hk.isShiftPressed ? -1 : 1);
+      step(hk.isShiftPressed ? -1 : 1);
       return KeyEventResult.handled;
     }
     if (hk.isShiftPressed && k == LogicalKeyboardKey.keyW) {
-      final c = current;
-      if (c != null) _close(c);
+      closeCurrent();
       return KeyEventResult.handled;
     }
     if (hk.isShiftPressed && k == LogicalKeyboardKey.keyT) {
@@ -810,7 +944,8 @@ class SessionsViewState extends State<SessionsView> {
           );
         }
         final others = all.where((s) => s.id != cur.id).toList();
-        final second = split && widget.wide && others.isNotEmpty
+        final canSplit = App.i.pro.allows(ProFeature.splitView);
+        final second = split && canSplit && widget.wide && others.isNotEmpty
             ? others.firstWhere((s) => s.id == secondId, orElse: () => others.first)
             : null;
         return Column(children: [
@@ -831,7 +966,7 @@ class SessionsViewState extends State<SessionsView> {
                     isSelected: split,
                     icon: const Icon(Icons.vertical_split_outlined),
                     selectedIcon: const Icon(Icons.vertical_split),
-                    onPressed: () => setState(() => split = !split),
+                    onPressed: () => canSplit ? setState(() => split = !split) : showPro(context, ProFeature.splitView),
                   ),
                 IconButton(tooltip: 'Copy selection', icon: const Icon(Icons.copy), onPressed: () => Terms.of(cur).copy(context)),
                 IconButton(tooltip: 'Paste', icon: const Icon(Icons.content_paste), onPressed: () => Terms.of(cur).paste(context)),

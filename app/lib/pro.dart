@@ -10,8 +10,11 @@ import 'package:sshsync_core/sshsync_core.dart';
 ///
 /// Only the Play build sells Pro (built with `--dart-define=STORE=play`
 /// and `--dart-define=PRO_ENFORCE=true`).
-/// Sideloaded and Windows builds have no store, so [ProGate] unlocks
-/// everything there and nothing here talks to Play.
+/// Sideloaded builds have no store, so [ProGate] unlocks everything there
+/// and nothing here talks to Play.
+///
+/// The Windows app has no store either: Pro bought on Android covers it, and
+/// it reads that from the vault the devices share ([fromPhone], [SharedPro]).
 ///
 /// Purchases are checked on the device: Play's billing service is the
 /// source of truth and the app asks it on every start and after every
@@ -28,15 +31,29 @@ class ProService extends ChangeNotifier {
   /// Whether this build sells Pro.
   static bool get sells => _store == 'play' && _enforce && !kIsWeb && Platform.isAndroid;
 
+  /// Whether this build gets Pro from an Android device in the same vault:
+  /// the Windows app, once Pro is on sale (the same PRO_ENFORCE switch; until
+  /// then nobody could buy it, so everything is unlocked).
+  static bool get fromPhone =>
+      fromPhoneForTests ?? (_enforce && !kIsWeb && Platform.isWindows);
+
   /// Lets tests run the gate as the Play build does.
   @visibleForTesting
   static bool? enforceForTests;
+
+  /// Lets tests run the gate as the Windows build does.
+  @visibleForTesting
+  static bool? fromPhoneForTests;
 
   final String? Function(String key) _read;
   final void Function(String key, String? value) _write;
 
   /// Called when Pro turns on or off, so sync can start or stop.
   VoidCallback? onEntitlementChanged;
+
+  /// Called with every answer from Play, so it can be passed on to the
+  /// other devices in the vault.
+  void Function(Entitlement e)? onConfirmed;
 
   late final ProGate gate;
 
@@ -55,7 +72,22 @@ class ProService extends ChangeNotifier {
   StreamSubscription<List<PurchaseDetails>>? _sub;
 
   ProService(this._read, this._write) {
-    gate = ProGate(enforced: enforceForTests ?? sells, cached: Entitlement.decode(_read(_cacheKey)));
+    final cached = Entitlement.decode(_read(_cacheKey));
+    gate = fromPhone
+        ? ProGate(enforced: true, paid: ProFeature.windows, grace: SharedPro.grace, cached: cached)
+        : ProGate(enforced: enforceForTests ?? sells, cached: cached);
+    _wasPro = isPro;
+  }
+
+  late bool _wasPro;
+
+  /// Windows: looks in the (unlocked) vault for Pro bought on Android.
+  void readVault(Store store) {
+    if (!fromPhone) return;
+    final e = SharedPro.find(store);
+    // A subscription also ends by time passing, with nothing new to read.
+    if (e.productId == entitlement.productId && e.checkedAt == entitlement.checkedAt && isPro == _wasPro) return;
+    _apply(e);
   }
 
   bool allows(ProFeature feature) => gate.allows(feature, DateTime.now());
@@ -180,10 +212,12 @@ class ProService extends ChangeNotifier {
   }
 
   void _apply(Entitlement e) {
-    final before = isPro;
     gate.update(e);
     _write(_cacheKey, e.encode());
-    if (isPro != before) onEntitlementChanged?.call();
+    onConfirmed?.call(e);
+    final changed = isPro != _wasPro;
+    _wasPro = isPro;
+    if (changed) onEntitlementChanged?.call();
     notifyListeners();
   }
 

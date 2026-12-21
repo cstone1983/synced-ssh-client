@@ -176,6 +176,16 @@ class Updater {
     }
   }
 
+  /// Removes the installer an earlier update left in the temp folder.
+  static void cleanUp() {
+    try {
+      final dir = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}sshsync-update');
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    } catch (_) {
+      // Still finishing, or in use: next start.
+    }
+  }
+
   /// Starts the installer (it replaces this install in place and reopens the
   /// app) and quits so the files can be replaced.
   static Future<Never> install(File installer) async {

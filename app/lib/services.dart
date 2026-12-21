@@ -25,7 +25,16 @@ class App extends ChangeNotifier {
   final secure = SecureStore();
   late final SyncService sync = SyncService(this);
   late final ProService pro = ProService(store.kvGet, store.kvSet)
-    ..onEntitlementChanged = () => sync.onEntitlementChanged();
+    ..onEntitlementChanged = (() => sync.onEntitlementChanged())
+    ..onConfirmed = _sharePro;
+
+  /// A build that sells Pro tells the vault's other devices about it, which
+  /// is how the Windows app learns of a purchase made on the phone.
+  void _sharePro(Entitlement e) {
+    if ((ProService.sells || ProService.enforceForTests == true) && vault.isUnlocked) {
+      SharedPro.publish(store, e);
+    }
+  }
 
   /// Sessions that were open when the app last stopped unexpectedly.
   int interruptedSessions = 0;
@@ -120,6 +129,9 @@ class App extends ChangeNotifier {
           base64.encode(vault.sealLocal('key_check', utf8.encode('ok'))));
     }
     _cacheSettings();
+    // Before sync starts, so its first run takes it along.
+    _sharePro(pro.entitlement);
+    pro.readVault(store);
     sync.onUnlock();
     notifyListeners();
   }
@@ -172,6 +184,7 @@ class App extends ChangeNotifier {
     await secure.write('sync_token_pending', null);
     await secure.write('sync_key', null);
     store.wipe();
+    pro.readVault(store);
     notifyListeners();
   }
 
@@ -235,7 +248,8 @@ class App extends ChangeNotifier {
     ..sort((a, b) => b.integer('created_at').compareTo(a.integer('created_at')));
 
   TerminalSession connect(Rec host) =>
-      sessions.openHost(host, defaultKeepalive: setting<int>('keepalive'));
+      sessions.openHost(host,
+          defaultKeepalive: setting<int>('keepalive'), withForwards: pro.allows(ProFeature.forwards));
 
   /// Adds imported hosts, skipping ones already present (same hostname and
   /// port). Returns how many were added.
@@ -335,8 +349,47 @@ class SyncService {
     await app.secure.write('sync_token', token);
   }
 
-  /// Sync is SSH Sync Pro in the Play build.
+  /// Sync is SSH Sync Pro in the Play and Windows builds.
   bool get allowed => app.pro.allows(ProFeature.sync);
+
+  /// Whether this device may be connected to a server or Drive. Windows may
+  /// without Pro, because the shared vault is where it finds out that Pro
+  /// was bought on the phone. Until then it doesn't sync: see [_look].
+  bool get connectable => allowed || ProService.fromPhone;
+
+  /// Connected, but Pro hasn't shown up in the vault (or has ended).
+  bool get waitingForPro => configured && !allowed && ProService.fromPhone;
+
+  Timer? _watch;
+  Duration _interval = const Duration(seconds: 60);
+
+  /// Syncs from now on, or without Pro only watches the vault for it.
+  void _run(Duration interval) {
+    _interval = interval;
+    _watch?.cancel();
+    _watch = null;
+    if (allowed) {
+      engine!.start(interval: interval);
+    } else {
+      engine!.stop();
+      _watch = Timer.periodic(interval, (_) => _look());
+      unawaited(_look());
+    }
+  }
+
+  /// Reads what is new in the shared vault for word of Pro, and nothing else:
+  /// no hosts come in and no changes go out.
+  Future<bool> _look() async {
+    final ok = await engine?.lookFor((r) => SharedPro.isRecord(r.type, r.fields)) ?? false;
+    if (app.unlocked) app.pro.readVault(_store);
+    return ok;
+  }
+
+  void _onStatus(SyncStatus s) {
+    // Another device's purchase, or its end, came in with this sync.
+    if (s.phase == SyncPhase.idle && app.unlocked) app.pro.readVault(_store);
+    app.touch();
+  }
 
   Future<void>? _starting;
 
@@ -345,7 +398,7 @@ class SyncService {
   Future<void> onUnlock() => _starting ??= _onUnlock().whenComplete(() => _starting = null);
 
   Future<void> _onUnlock() async {
-    if (!configured || engine != null || !allowed) return;
+    if (!configured || engine != null || !connectable) return;
     if (isDrive) return _startDrive();
     final token = await app.secure.read('sync_token');
     final pending = await app.secure.read('sync_token_pending');
@@ -355,8 +408,8 @@ class SyncService {
         pending: pending, save: _saveTokens);
     engine = SyncEngine(_store, api!,
         syncKey: sk == null ? null : SyncKey.parse(sk));
-    _sub = engine!.status.listen((_) => app.touch());
-    engine!.start(interval: Duration(seconds: app.setting<int>('sync_interval')));
+    _sub = engine!.status.listen(_onStatus);
+    _run(Duration(seconds: app.setting<int>('sync_interval')));
   }
 
   Future<void> _startDrive() async {
@@ -367,11 +420,11 @@ class SyncService {
     _drive = _driveFiles(auth);
     api = _cloud(_drive!, id, SyncKey.parse(sk));
     engine = SyncEngine(_store, api!, syncKey: SyncKey.parse(sk));
-    _sub = engine!.status.listen((_) => app.touch());
+    _sub = engine!.status.listen(_onStatus);
     // Every run lists the folder; Drive's free quota is generous, but there
     // is no need to look more than every two minutes.
     final s = app.setting<int>('sync_interval');
-    engine!.start(interval: Duration(seconds: s < 120 ? 120 : s));
+    _run(Duration(seconds: s < 120 ? 120 : s));
   }
 
   CloudSyncApi _cloud(CloudFiles files, String deviceId, Uint8List? sk) =>
@@ -381,6 +434,8 @@ class SyncService {
           platform: _platform);
 
   void onLock() {
+    _watch?.cancel();
+    _watch = null;
     _sub?.cancel();
     engine?.dispose();
     final a = api;
@@ -393,11 +448,23 @@ class SyncService {
 
   /// Pro turned on or off: start or stop the engine to match.
   void onEntitlementChanged() {
-    if (allowed) {
+    if (engine != null && connectable) {
+      _run(_interval);
+    } else if (allowed) {
       onUnlock();
     } else {
-      onLock();
+      unawaited(_lastSync());
     }
+    app.touch();
+  }
+
+  /// Pro ended on this phone: one more sync, so the vault's other devices
+  /// hear about it, then stop.
+  Future<void> _lastSync() async {
+    try {
+      await engine?.syncOnce().timeout(const Duration(seconds: 15));
+    } catch (_) {}
+    if (!allowed) onLock();
     app.touch();
   }
 
@@ -407,7 +474,19 @@ class SyncService {
     onUnlock();
   }
 
-  Future<bool> syncNow() async => await engine?.syncOnce() ?? false;
+  Future<bool> syncNow() async {
+    if (!allowed) {
+      final ok = await _look();
+      if (!allowed) return ok;
+    }
+    return await engine?.syncOnce() ?? false;
+  }
+
+  /// The first device in an empty server or Drive puts its vault there even
+  /// while it waits for Pro, or the phone would have nothing to join.
+  Future<void> _firstUpload() async {
+    if (!allowed) await engine?.syncOnce();
+  }
 
   /// Android blocks plain HTTP for apps without a cleartext config, so the
   /// insecure LAN option exists only on desktop.
@@ -456,10 +535,12 @@ class SyncService {
     final client = (pin == null || pin.isEmpty) ? null : HttpSyncApi.pinnedClient(pin);
     final e = await HttpSyncApi.enroll(url, code, deviceName, _platform, client: client);
     final probe = _api(url, e.token, pin);
+    var first = false;
     try {
       final remote = await probe.getKeyslot();
       final String skText;
       if (remote == null) {
+        first = true;
         skText = SyncKey.format(SyncKey.generate(app.crypto));
       } else {
         if (syncKeyText == null || syncKeyText.trim().isEmpty) {
@@ -488,6 +569,7 @@ class SyncService {
       probe.close();
     }
     await onUnlock();
+    if (first) await _firstUpload();
     await syncNow();
   }
 
@@ -618,11 +700,13 @@ class SyncService {
     final auth = _auth();
     await auth.signIn();
     final files = _driveFiles(auth);
+    var first = false;
     try {
       // No sync key yet: this only asks whether any keyslot is there.
       final remote = await _cloud(files, _newDeviceId(), null).getKeyslot();
       final String skText;
       if (remote == null) {
+        first = true;
         skText = SyncKey.format(SyncKey.generate(app.crypto));
       } else {
         if (syncKeyText == null || syncKeyText.trim().isEmpty) {
@@ -649,6 +733,7 @@ class SyncService {
       files.close();
     }
     await onUnlock();
+    if (first) await _firstUpload();
     await syncNow();
   }
 
@@ -709,6 +794,7 @@ class SyncService {
     _store.kvSet('sync_cursor', null);
     _store.kvSet('keyslot_version', null);
     restart();
+    await _firstUpload();
     await syncNow();
   }
 

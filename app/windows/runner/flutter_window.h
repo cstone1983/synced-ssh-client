@@ -7,6 +7,7 @@
 #include <flutter/method_channel.h>
 
 #include <memory>
+#include <optional>
 
 #include "win32_window.h"
 
@@ -35,6 +36,17 @@ class FlutterWindow : public Win32Window {
   // to Dart when Windows locks.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
   bool session_notifications_ = false;
+
+  // The window has been on screen, so its position is worth remembering.
+  bool shown_ = false;
+
+  // Title bar colour set by the app's theme, rather than Windows' own.
+  std::optional<bool> dark_title_bar_;
+  void ApplyTitleBar();
+
+  void HandleMethodCall(
+      const flutter::MethodCall<flutter::EncodableValue>& call,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_
