@@ -21,8 +21,24 @@ class Native {
     if (!Platform.isWindows) return;
     _ch.setMethodCallHandler((call) async {
       if (call.method == 'sessionLocked') onSessionLocked?.call();
+      if (call.method == 'deadKey') deadKeyPressed();
       return null;
     });
+  }
+
+  static DateTime? _deadKey;
+
+  /// Windows: the next key event is a dead key, one that only adds an accent
+  /// to the letter after it.
+  static void deadKeyPressed() => _deadKey = DateTime.now();
+
+  /// Whether this key event is a dead key. Flutter gives it the accent as its
+  /// character, though nothing has been typed yet. The notice comes right
+  /// before the event; an old one was for a key some other field took.
+  static bool takeDeadKey() {
+    final at = _deadKey;
+    _deadKey = null;
+    return at != null && DateTime.now().difference(at) < const Duration(milliseconds: 200);
   }
 
   /// Windows: seconds since the last keyboard or mouse input anywhere on

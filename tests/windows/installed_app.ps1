@@ -221,7 +221,9 @@ Step 'AltGr characters and dead keys (US-International layout)' {
   [W]::Type('echo a'); [W]::Chord(0xDE); [W]::Chord([int][char]'E'); [W]::Chord(0xA5, [int][char]'5')
   [W]::Type("z > /c/sshtest/intl.txt`n"); Start-Sleep 2
   Shot 'dead-keys'
-  $got = (Get-Content "$scratch\intl.txt" -Raw -Encoding utf8).Trim()
+  $got = "$(Get-Content "$scratch\intl.txt" -Raw -Encoding utf8 -ErrorAction SilentlyContinue)".Trim()
+  # An unfinished quote would hold up the steps after this one.
+  [W]::Chord($CTRL, [int][char]'C')
   [W]::Layout = [W]::LoadKeyboardLayoutW('00000409', 1)
   [W]::PostMessageW($h, 0x50, [IntPtr]::Zero, [W]::Layout) | Out-Null
   Start-Sleep 1

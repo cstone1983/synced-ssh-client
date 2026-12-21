@@ -1,5 +1,6 @@
 #include "flutter_window.h"
 
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <flutter/standard_method_codec.h>
 #include <wtsapi32.h>
@@ -58,7 +59,9 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
-  SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  const HWND view = flutter_controller_->view()->GetNativeWindow();
+  SetChildContent(view);
+  SetWindowSubclass(view, ViewProc, 0, reinterpret_cast<DWORD_PTR>(this));
 
   channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       flutter_controller_->engine()->messenger(), "sshsync/platform",
@@ -150,6 +153,23 @@ void FlutterWindow::HandleMethodCall(
     return;
   }
   result->NotImplemented();
+}
+
+// The keyboard messages go to the Flutter view, not to this window. Flutter
+// reports a dead key (' on US-International, ^ on German) as if it had typed
+// its accent; tell the terminal first, so it waits for the finished letter.
+LRESULT CALLBACK FlutterWindow::ViewProc(HWND view, UINT message, WPARAM wparam,
+                                         LPARAM lparam, UINT_PTR id,
+                                         DWORD_PTR self) {
+  if (message == WM_DEADCHAR || message == WM_SYSDEADCHAR) {
+    auto* window = reinterpret_cast<FlutterWindow*>(self);
+    if (window->channel_) {
+      window->channel_->InvokeMethod("deadKey", nullptr);
+    }
+  } else if (message == WM_NCDESTROY) {
+    RemoveWindowSubclass(view, ViewProc, id);
+  }
+  return DefSubclassProc(view, message, wparam, lparam);
 }
 
 void FlutterWindow::ApplyTitleBar() {

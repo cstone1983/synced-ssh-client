@@ -76,6 +76,7 @@ class _HostsPaneState extends State<HostsPane> {
     final target = t, username = user;
     messenger.showSnackBar(SnackBar(
       duration: const Duration(seconds: 12),
+      persist: false, // with an action it would stay, over the New host button
       content: Text('Connecting to ${t.host}'),
       action: SnackBarAction(
         label: 'Save this host',

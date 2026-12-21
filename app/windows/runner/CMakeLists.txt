@@ -35,6 +35,8 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+# SetWindowSubclass: dead keys for the terminal.
+target_link_libraries(${BINARY_NAME} PRIVATE "comctl32.lib")
 # RSA key generation (Windows CNG).
 target_link_libraries(${BINARY_NAME} PRIVATE "bcrypt.lib")
 # WTSRegisterSessionNotification: lock the vault when Windows locks.

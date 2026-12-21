@@ -9,6 +9,7 @@ import 'package:sshsync_core/sshsync_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:xterm/xterm.dart';
 
+import '../platform.dart';
 import '../services.dart';
 import '../theme.dart';
 import 'dialogs.dart';
@@ -342,6 +343,8 @@ class _TerminalPaneState extends State<TerminalPane> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;
+    // Types nothing by itself: the next key brings the accented letter.
+    if (Native.takeDeadKey()) return KeyEventResult.handled;
     final hk = HardwareKeyboard.instance;
     final k = e.logicalKey;
     if (hk.isControlPressed && hk.isShiftPressed) {
@@ -462,6 +465,7 @@ class _TerminalPaneState extends State<TerminalPane> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          persist: false,
           content: Text(url, maxLines: 2, overflow: TextOverflow.ellipsis),
           action: SnackBarAction(
             label: 'Open',
