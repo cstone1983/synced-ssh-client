@@ -34,8 +34,10 @@ class ProService extends ChangeNotifier {
   /// Whether this build gets Pro from an Android device in the same vault:
   /// the Windows app, once Pro is on sale (the same PRO_ENFORCE switch; until
   /// then nobody could buy it, so everything is unlocked).
-  static bool get fromPhone =>
-      fromPhoneForTests ?? (_enforce && !kIsWeb && Platform.isWindows);
+  final bool fromPhone = fromPhoneForTests ?? (_enforce && !kIsWeb && Platform.isWindows);
+
+  /// Whether this build asks Play and so can tell the vault's other devices.
+  bool get tellsVault => gate.enforced && !fromPhone;
 
   /// Lets tests run the gate as the Play build does.
   @visibleForTesting

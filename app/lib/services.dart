@@ -31,9 +31,7 @@ class App extends ChangeNotifier {
   /// A build that sells Pro tells the vault's other devices about it, which
   /// is how the Windows app learns of a purchase made on the phone.
   void _sharePro(Entitlement e) {
-    if ((ProService.sells || ProService.enforceForTests == true) && vault.isUnlocked) {
-      SharedPro.publish(store, e);
-    }
+    if (pro.tellsVault && vault.isUnlocked) SharedPro.publish(store, e);
   }
 
   /// Sessions that were open when the app last stopped unexpectedly.
@@ -355,10 +353,10 @@ class SyncService {
   /// Whether this device may be connected to a server or Drive. Windows may
   /// without Pro, because the shared vault is where it finds out that Pro
   /// was bought on the phone. Until then it doesn't sync: see [_look].
-  bool get connectable => allowed || ProService.fromPhone;
+  bool get connectable => allowed || app.pro.fromPhone;
 
   /// Connected, but Pro hasn't shown up in the vault (or has ended).
-  bool get waitingForPro => configured && !allowed && ProService.fromPhone;
+  bool get waitingForPro => configured && !allowed && app.pro.fromPhone;
 
   Timer? _watch;
   Duration _interval = const Duration(seconds: 60);

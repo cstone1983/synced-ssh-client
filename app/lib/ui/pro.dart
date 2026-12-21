@@ -52,7 +52,7 @@ class _ProScreenState extends State<ProScreen> {
   ProService get pro => App.i.pro;
 
   @override
-  Widget build(BuildContext context) => ProService.fromPhone ? _PhonePro(widget.reason) : _store(context);
+  Widget build(BuildContext context) => pro.fromPhone ? _PhonePro(widget.reason) : _store(context);
 
   Widget _store(BuildContext context) => ListenableBuilder(
         listenable: pro,

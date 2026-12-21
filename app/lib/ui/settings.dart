@@ -218,14 +218,14 @@ class SettingsScreen extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (ProService.sells || ProService.fromPhone) ...[
+                    if (ProService.sells || app.pro.fromPhone) ...[
                       section('SSH Sync Pro'),
                       ListTile(
                         leading: Icon(Icons.workspace_premium_outlined, color: app.pro.isPro ? scheme.primary : null),
                         title: Text(app.pro.isPro ? 'Pro is on' : 'Get SSH Sync Pro'),
                         subtitle: Text(app.pro.isPro
                             ? (app.pro.entitlement.lifetime ? 'Lifetime' : 'Subscription through Google Play')
-                            : ProService.fromPhone
+                            : app.pro.fromPhone
                                 ? 'Bought in the Android app, and covers this PC too'
                                 : 'Sync between devices, and everything added to Pro later'),
                         trailing: const Icon(Icons.chevron_right),

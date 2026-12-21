@@ -84,19 +84,16 @@ void main() {
     expect(SharedPro.find(phone.store).pro, isTrue, reason: 'the phone tells the vault');
 
     // The PC notices on its next look and syncs from then on.
-    ProService.fromPhoneForTests = true;
     expect(await pc.sync.syncNow(), isTrue);
     expect(pc.pro.isPro, isTrue);
     expect(pc.sync.waitingForPro, isFalse);
     expect(pc.store.pendingCount, 0);
-    ProService.fromPhoneForTests = false;
     await phone.sync.syncNow();
     expect(phone.store.get(later)!.str('nickname'), 'later');
 
     // The subscription ends: the phone's record says so, the PC pauses.
     SharedPro.publish(phone.store, Entitlement.fromPurchases(const [], DateTime.now().add(const Duration(hours: 1))));
     await phone.sync.syncNow();
-    ProService.fromPhoneForTests = true;
     await pc.sync.syncNow();
     await pumpEventQueue();
     expect(pc.pro.isPro, isFalse);
@@ -114,7 +111,6 @@ void main() {
     });
 
     Future<void> show(WidgetTester tester, Widget home) async {
-      ProService.fromPhoneForTests = true;
       App.i = pc;
       tester.view.physicalSize = const Size(1280, 1000);
       tester.view.devicePixelRatio = 1;
