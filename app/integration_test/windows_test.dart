@@ -92,7 +92,16 @@ Future<void> shot(String name) async {
     final img = await layer.toImage(Offset.zero & rv.flutterView.physicalSize);
     final png = await img.toByteData(format: ui.ImageByteFormat.png);
     img.dispose();
-    File('${outDir.path}\\${(++_shot).toString().padLeft(2, '0')}-$name.png').writeAsBytesSync(png!.buffer.asUint8List());
+    final file = '${(++_shot).toString().padLeft(2, '0')}-$name';
+    File('${outDir.path}\\$file.png').writeAsBytesSync(png!.buffer.asUint8List());
+    if (Platform.environment['TEST_THUMBNAILS'] != null) {
+      // Small copies in the log, for where artifacts can't be downloaded.
+      final small = await layer.toImage(Offset.zero & rv.flutterView.physicalSize, pixelRatio: 0.6);
+      final bytes = await small.toByteData(format: ui.ImageByteFormat.png);
+      small.dispose();
+      // ignore: avoid_print
+      print('THUMB $file ${base64.encode(bytes!.buffer.asUint8List())}');
+    }
   } catch (e) {
     note('screenshot $name failed: $e');
   }

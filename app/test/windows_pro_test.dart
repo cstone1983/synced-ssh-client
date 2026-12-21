@@ -147,6 +147,8 @@ void main() {
       await tester.scrollUntilVisible(find.byType(ProBadge), 300, scrollable: find.byType(Scrollable).first);
       expect(find.text('Add forward'), findsNothing);
       expect(find.text('These are kept, but only run with Pro.'), findsOneWidget);
+      await tester.ensureVisible(find.byType(ProBadge));
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(ProBadge));
       await tester.pumpAndSettle();
       expect(find.text('Port forwards come with Pro'), findsOneWidget);

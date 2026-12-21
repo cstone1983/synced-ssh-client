@@ -32,6 +32,7 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] Type `exit`: the session ends and does not reconnect. Lock and unlock: the app opens on the session you were in.
 - [ ] Android: hardware keyboard types correctly, including Ctrl combinations.
 - [ ] Windows: Ctrl+Tab / Ctrl+Shift+Tab switch tabs, Ctrl+Shift+W closes, Ctrl+Shift+T focuses quick connect, split view shows two sessions.
+- [ ] Windows: Ctrl+C with text selected copies it and does not interrupt; Ctrl+V pastes and asks before several lines; Alt+F4 with a session open asks first.
 - [ ] Windows: type quickly and with AltGr characters (`@`, `{`, `|` on non-US layouts): no doubled or missing characters.
 
 ## Background and reconnect (Android)
@@ -83,6 +84,13 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] Delete the hidden data in Drive's Manage apps: A says the Drive data was deleted; "Upload again" brings it back and B picks it up.
 - [ ] "Delete SSH Sync data from Google Drive": the hidden data is gone; A stops syncing and keeps everything.
 - [ ] Windows: the browser opens Google's page; after allowing it, the app connects. Restart the app: no new sign-in is asked.
+
+## Windows install and window
+- [ ] The installer from GitHub: Windows shows "Windows protected your PC" (it is not signed). More info > Run anyway installs it.
+- [ ] Move and resize the window, close it, open it: same place and size. On a second monitor, then with that monitor unplugged: it opens on the one that is left.
+- [ ] At 125% or 150% display scaling, and when dragged between monitors with different scaling, text stays sharp.
+- [ ] Copy a password in the app, press Win+V: it is not in the history.
+- [ ] Uninstall from Settings > Apps: it asks whether to delete the vault too. No, install again: the vault is there.
 
 ## Windows lock and updates
 - [ ] Auto-lock 1 minute, window in front, no mouse or keyboard for 2 minutes: the vault locks; open sessions keep running.

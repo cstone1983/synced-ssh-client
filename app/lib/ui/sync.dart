@@ -69,7 +69,7 @@ class _SyncScreenState extends State<SyncScreen> {
           // Connected on Windows without Pro: this PC watches the vault for a
           // purchase made on the phone.
           final waiting = sync.waitingForPro;
-          final locked = !sync.allowed && !waiting;
+          final locked = !sync.connectable;
           final hadPro = app.pro.entitlement.pro;
           final (IconData icon, Color color, String title) = waiting && (st?.phase == SyncPhase.idle || st?.phase == SyncPhase.syncing || st == null)
               ? (Icons.workspace_premium_outlined, scheme.secondary, hadPro ? 'Sync is paused' : 'Connected, waiting for Pro')
@@ -131,13 +131,18 @@ class _SyncScreenState extends State<SyncScreen> {
                                     'Sync starts here by itself within a couple of minutes.'),
                             if (st?.error != null && st?.phase != SyncPhase.idle)
                               Padding(padding: const EdgeInsets.only(top: 6), child: Text(st!.error!, style: TextStyle(color: color))),
-                          ] else if (!sync.configured)
+                          ] else if (!sync.configured) ...[
                             Text(sync.driveAvailable
                                 ? 'Everything works without it. Sync through your own Google Drive, or a server you run, to keep your devices in step. '
                                     'Only encrypted data ever leaves this device.'
                                 : 'Everything works without it. Connect a server you run to keep your devices in step. '
-                                    'The server only ever stores encrypted data.')
-                          else ...[
+                                    'The server only ever stores encrypted data.'),
+                            if (!sync.allowed)
+                              const Padding(
+                                  padding: EdgeInsets.only(top: 8),
+                                  child: Text('Sync is part of SSH Sync Pro, which you get in the Android app. It covers this PC too. '
+                                      'Connect this PC now or later; it starts syncing once your phone has Pro.')),
+                          ] else ...[
                             if (sync.isDrive)
                               const Text('Google Drive (a hidden app folder only SSH Sync can see)')
                             else
@@ -200,8 +205,8 @@ class _SyncScreenState extends State<SyncScreen> {
                                         if (context.mounted && sync.waitingForPro) toast(context, 'No Pro in this vault yet.');
                                       },
                               ),
-                            if (locked || waiting)
-                              (waiting ? OutlinedButton.icon : FilledButton.icon)(
+                            if (!sync.allowed)
+                              (locked ? FilledButton.icon : OutlinedButton.icon)(
                                 icon: const Icon(Icons.workspace_premium_outlined),
                                 label: const Text('See Pro'),
                                 onPressed: () => Navigator.push(

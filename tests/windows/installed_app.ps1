@@ -81,6 +81,16 @@ function Shot($name) {
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
   $bmp.Save("$Out\$('{0:d2}' -f $script:n)-$name.png")
+  if ($env:TEST_THUMBNAILS) {
+    # Small copies in the log, for where artifacts can't be downloaded.
+    $w = 760; $small = [System.Drawing.Bitmap]::new($bmp, $w, [int]($bmp.Height * $w / $bmp.Width))
+    $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+    $q = [System.Drawing.Imaging.EncoderParameters]::new(1)
+    $q.Param[0] = [System.Drawing.Imaging.EncoderParameter]::new([System.Drawing.Imaging.Encoder]::Quality, [long] 45)
+    $ms = [System.IO.MemoryStream]::new(); $small.Save($ms, $codec, $q)
+    Write-Host "THUMB $('{0:d2}' -f $script:n)-$name $([Convert]::ToBase64String($ms.ToArray()))"
+    $small.Dispose()
+  }
   $g.Dispose(); $bmp.Dispose()
 }
 function Step($name, [scriptblock] $body) {
@@ -101,7 +111,7 @@ function Until([scriptblock] $ok, $what, $seconds = 40) {
   while ((Get-Date) -lt $end) { $v = & $ok; if ($v) { return $v }; Start-Sleep -Milliseconds 300 }
   throw "Timed out waiting for $what"
 }
-function Window($cls = 'SSHSYNC_MAIN_WINDOW') { $h = [W]::FindWindowW($cls, $null); if ($h -ne [IntPtr]::Zero) { $h } }
+function Window($cls = 'SSHSYNC_MAIN_WINDOW') { $h = [W]::FindWindowW($cls, [NullString]::Value); if ($h -ne [IntPtr]::Zero) { $h } }
 function Front($h) {
   # Windows lets a program take the foreground only after input; a tap of
   # Alt counts as input.

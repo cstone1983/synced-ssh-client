@@ -90,13 +90,25 @@ git tag windows-v0.1.0
 git push origin windows-v0.1.0
 ```
 
-Pushing the tag runs CI. When the tests and the Windows build pass, the
+Pushing the tag runs CI. When the tests and the Windows build pass (the app
+and the installer are both tried on a real Windows machine), the
 `windows-release` job creates a GitHub release named after the tag with the
 installer (`sshsync-setup-<version>.exe`) and its SHA-256
 (`sshsync-setup-<version>.exe.sha256`) attached. The app and installer take
 their version from the part after `windows-v`, so it must look like `1.2.3`
 (optionally `-beta1`). Bump `version:` in `app/pubspec.yaml` to match, so
 branch builds show the right number too.
+
+Every branch build has the installer too: the run's `sshsync-windows-installer`
+artifact.
+
+## Free and Pro on Windows
+
+The repository variable `PRO_ENFORCE` (Settings > Secrets and variables >
+Actions > Variables) set to `true` makes the Windows build basic until a
+phone in the same vault has Pro (`store/billing.md`). Leave it unset until
+Pro is on sale in the Android app. A tag built before the change keeps
+whatever it was built with; tag again after changing it.
 
 ## Windows updates
 

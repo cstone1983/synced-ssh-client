@@ -6,12 +6,12 @@ Free, with no limits: hosts, the terminal, key generation and import, port
 forwards, jump hosts, encrypted local backup.
 
 Pro: sync between devices (any backend: your own server now, Google Drive
-next), and the Pro extras as they ship. The Windows app is planned as a
-separate licence; see "Windows" below.
+next), and the Pro extras as they ship. The same purchase covers the Windows
+app, whose free version is more basic; see "Windows" below.
 
 Only the Play build sells Pro (`--dart-define=STORE=play`, set in
-`play-release.yml`). Sideloaded builds (Stone Apps) and Windows builds have
-no store, so everything is unlocked there.
+`play-release.yml`). Sideloaded builds (Stone Apps) have no store, so
+everything is unlocked there.
 
 ## Products (create these in Play Console)
 
@@ -51,17 +51,52 @@ Offline: a confirmed subscription keeps working for 14 days without
 reaching Play; lifetime never lapses. When a subscription ends, sync pauses
 on that device and nothing is deleted; it resumes when Pro is back.
 
-## Windows (proposal, not built)
+## Windows: one Pro for both (built)
 
-The Windows app has no Play Billing. Options:
+Decided December 21, 2026: Pro is bought in the Android app and covers the
+Windows app too. No licence keys, no second store, no account system. Someone
+without an Android phone can't buy it.
 
-1. **One Pro for both (recommended).** Pro bought on Android unlocks
-   Windows too: the Windows app reads the Pro flag from the vault the two
-   devices already share through sync. No account system, no licence keys.
-   Someone who only uses Windows can't buy it there, though.
-2. **Separate Windows licence** sold through a store that issues licence
-   keys (e.g. Microsoft Store, or a key shop like Lemon Squeezy or
-   Paddle), checked offline against a signed key. More to set up and a fee
-   per sale, but it works for Windows-only users.
+**How the PC finds out.** The Android app writes what Google Play confirmed
+into the vault, as an ordinary setting record (`SharedPro` in
+`packages/core/lib/src/pro/pro.dart`): which product, and when Play last
+confirmed it. It is sealed and synced like every other record, so neither the
+server nor Google Drive can read it, and nothing about encryption or the vault
+format changed. Each Android device writes only its own record.
 
-Either needs your decision, and option 2 needs accounts and fees.
+**Sync is itself Pro, so a free PC may connect but not sync.** Without Pro it
+only looks for that record in what the vault's other devices send, and keeps
+nothing else. If the PC is the first device, it uploads its vault once so the
+phone has something to join. When the record appears, sync starts by itself
+(the PC looks every sync interval, a minute by default).
+
+**When it ends.** Lifetime never lapses. When a subscription ends, the phone
+says so with one last sync, and the PC pauses sync and the other extras.
+Nothing is deleted. If the phone hasn't confirmed the subscription for 30
+days (`SharedPro.grace`), the PC pauses too, and says to open the app on the
+phone. The phone renews the date at most once a day.
+
+**What Pro unlocks** (`ProFeature.android`, `ProFeature.windows`):
+
+| | Android free | Windows free |
+|---|---|---|
+| Hosts, groups, search, tabs | yes | yes |
+| Password and key logins, making and importing keys | yes | yes |
+| Jump hosts | yes | yes |
+| Import from PuTTY and ssh_config, encrypted backup | yes | yes |
+| Auto-lock, updates | yes | yes |
+| Port forwards | yes | Pro |
+| Split view | yes | Pro |
+| Extra terminal themes | yes | Pro |
+| Sync | Pro | Pro |
+
+**The switch.** Both builds unlock everything until `PRO_ENFORCE` is true:
+in `play-release.yml` for Android, and as the repository variable
+`PRO_ENFORCE` for Windows (`ci.yml`). Turn on Windows with or after Android,
+never before, because a gated PC can't be unlocked until someone can buy Pro.
+The sideload build (SSH Sync Dev) has no store and never tells the vault it
+has Pro, so it can't unlock a PC; the Play build with a promo code can.
+
+**Weakness, accepted:** someone who edits their own vault can write that
+record themselves, as a patched phone can fake a purchase. It affects nobody
+else.

@@ -43,7 +43,7 @@ void main() {
     touchLayoutOverride = null;
   });
 
-  Future<void> show(WidgetTester tester, [Widget? home]) async {
+  Future<void> show(WidgetTester tester, {Widget? home, Widget? app}) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -53,7 +53,7 @@ void main() {
       return null;
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
-    await tester.pumpWidget(MaterialApp(navigatorKey: navKey, home: home ?? Scaffold(body: TerminalPane(session))));
+    await tester.pumpWidget(app ?? MaterialApp(navigatorKey: navKey, home: home ?? Scaffold(body: TerminalPane(session))));
     await tester.pump();
     term.focus.requestFocus();
     await tester.pump();
@@ -171,7 +171,7 @@ void main() {
     final two = App.i.sessions.open(_spec2, connect: false)..state = SessionState.connected;
     Terms.of(two).output = (_) {};
     currentSession.value = session.id;
-    await show(tester, const AppShell());
+    await show(tester, home: const AppShell());
     await press(tester, LogicalKeyboardKey.tab, ctrl: true);
     await tester.pump();
     expect(currentSession.value, two.id);
@@ -194,7 +194,7 @@ void main() {
   });
 
   testWidgets('closing the window asks while a session is open', (tester) async {
-    await show(tester, const SshSyncApp());
+    await show(tester, app: const SshSyncApp());
     final answer = tester.binding.handleRequestAppExit();
     await tester.pumpAndSettle();
     expect(find.text('Close SSH Sync?'), findsOneWidget);

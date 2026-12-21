@@ -18,7 +18,8 @@ import 'package:sshsync_core/sshsync_core.dart';
 ///
 /// Purchases are checked on the device: Play's billing service is the
 /// source of truth and the app asks it on every start and after every
-/// purchase. Nothing about a purchase is sent anywhere else.
+/// purchase. Whether you have Pro goes into your own encrypted vault, for the
+/// Windows app; nothing about a purchase is sent anywhere else.
 class ProService extends ChangeNotifier {
   static const _store = String.fromEnvironment('STORE');
   static const _cacheKey = 'pro_entitlement';
