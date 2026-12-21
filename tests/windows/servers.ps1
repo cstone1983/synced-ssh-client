@@ -13,6 +13,10 @@ if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
 # without the account's own name in it, or Windows refuses the password.
 net user tester 'Harbor-Gull-7!' /add | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not add the tester account.' }
+# Windows Server 2025 lets only administrators and this group log in over SSH.
+if (Get-LocalGroup 'OpenSSH Users' -ErrorAction SilentlyContinue) {
+  Add-LocalGroupMember -Group 'OpenSSH Users' -Member tester
+}
 New-Item -Path 'HKLM:\SOFTWARE\OpenSSH' -Force | Out-Null
 New-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -PropertyType String -Force `
   -Value 'C:\Program Files\Git\bin\bash.exe' | Out-Null
@@ -42,3 +46,17 @@ for ($i = 0; $i -lt 60; $i++) {
 if (-not (Test-NetConnection 127.0.0.1 -Port 22).TcpTestSucceeded) { throw 'sshd is not listening' }
 ssh -V
 ssh-keyscan -T 10 127.0.0.1
+
+# Log in once with a stock ssh client, so a failure later is the app's.
+$ask = Join-Path $env:RUNNER_TEMP 'askpass.sh'
+"#!/bin/sh`necho 'Harbor-Gull-7!'`n" | Set-Content $ask -NoNewline
+$env:SSH_ASKPASS = $ask -replace '\\', '/'
+$env:SSH_ASKPASS_REQUIRE = 'force'
+$who = & 'C:\Program Files\Git\usr\bin\ssh.exe' -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null `
+  -o ConnectTimeout=10 -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password tester@127.0.0.1 whoami
+Write-Host "ssh logged in as: $who"
+if ("$who" -notmatch 'tester') {
+  Get-Content 'C:\ProgramData\ssh\sshd_config' | Where-Object { $_ -and $_ -notmatch '^\s*#' }
+  Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 20 | Format-List TimeCreated, Message
+  throw 'The SSH server refuses the tester account.'
+}
