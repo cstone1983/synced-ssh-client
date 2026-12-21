@@ -222,7 +222,7 @@ class _PhoneProState extends State<_PhonePro> {
                           e.pro
                               ? 'Your phone last confirmed Pro ${timeAgo(e.checkedAt?.millisecondsSinceEpoch)}. '
                                   'Open SSH Sync on the phone and let it sync, then check again here.'
-                              : 'Hosts, tabs, keys, imports and encrypted backups stay free. Pro is bought once in the Android app and covers this PC too.',
+                              : 'Hosts, tabs, keys, imports and encrypted backups stay free. Pro is bought in the Android app and covers this PC too.',
                           style: TextStyle(color: scheme.onSurfaceVariant)),
                       const SizedBox(height: 16),
                       const _Feature(Icons.sync, 'Sync between devices',

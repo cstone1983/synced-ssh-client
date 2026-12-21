@@ -128,7 +128,7 @@ void main() {
     testWidgets('the Pro screen says to buy it on Android, and shows no prices', (tester) async {
       await show(tester, const ProScreen(reason: ProFeature.splitView));
       expect(find.text('Split view comes with Pro'), findsOneWidget);
-      expect(find.textContaining('bought once in the Android app'), findsOneWidget);
+      expect(find.textContaining('bought in the Android app'), findsOneWidget);
       expect(find.text('Connect this PC'), findsOneWidget);
       for (final price in ProCatalog.fallbackPrices.values) {
         expect(find.text(price), findsNothing);
