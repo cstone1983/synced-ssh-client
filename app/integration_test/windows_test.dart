@@ -28,7 +28,7 @@ import 'package:sshsync/updater.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
 const master = 'Windows-Test-Pass-2026';
-const sshUser = 'tester', sshPassword = 'Tester-Pass-1!';
+const sshUser = 'tester', sshPassword = 'Harbor-Gull-7!';
 const syncUrl = 'http://127.0.0.1:8080';
 final outDir = Directory(Platform.environment['WINDOWS_TEST_OUT'] ?? '${Directory.systemTemp.path}\\sshsync-test');
 

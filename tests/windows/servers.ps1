@@ -9,8 +9,10 @@ if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
   Write-Host 'Adding the OpenSSH server'
   Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null
 }
-# 14 characters at most, or "net user" stops to ask about old Windows.
-net user tester 'Tester-Pass-1!' /add | Out-Null
+# 14 characters at most, or "net user" stops to ask about old Windows, and
+# without the account's own name in it, or Windows refuses the password.
+net user tester 'Harbor-Gull-7!' /add | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not add the tester account.' }
 New-Item -Path 'HKLM:\SOFTWARE\OpenSSH' -Force | Out-Null
 New-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -PropertyType String -Force `
   -Value 'C:\Program Files\Git\bin\bash.exe' | Out-Null

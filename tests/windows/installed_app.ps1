@@ -192,7 +192,7 @@ Step 'Unlock, quick connect and log in, all from the keyboard' {
   Shot 'host-key'
   [W]::Chord($TAB); [W]::Chord($TAB); [W]::Chord($ENTER); Start-Sleep 4
   Shot 'password'
-  [W]::Type("Tester-Pass-1!`n"); Start-Sleep 6
+  [W]::Type("Harbor-Gull-7!`n"); Start-Sleep 6
   Shot 'connected'
   Shell 'echo typed-$((20+22))' 'one.txt' 'typed-42'
   Shot 'terminal'
