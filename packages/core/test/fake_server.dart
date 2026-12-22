@@ -12,17 +12,24 @@ class FakeServer {
   /// Behave like a server from before 2026-12: no head, no went_back.
   bool oldServer = false;
 
-  /// What a backup taken now would hold.
-  ({Map<String, RemoteChange> records, int seq}) backup() =>
-      (records: Map.of(records), seq: seq);
+  /// What a backup taken now would hold: the whole database, like the real
+  /// one, so the keyslot too.
+  ({Map<String, RemoteChange> records, int seq, RemoteKeyslot? keyslot})
+      backup() => (records: Map.of(records), seq: seq, keyslot: keyslot);
 
   /// Put the server back to an earlier [backup].
-  void restore(({Map<String, RemoteChange> records, int seq}) b) {
+  void restore(
+      ({Map<String, RemoteChange> records, int seq, RemoteKeyslot? keyslot}) b) {
     records
       ..clear()
       ..addAll(b.records);
     seq = b.seq;
+    keyslot = b.keyslot;
   }
+
+  /// Runs once, after the next keyslot upload is stored and before the
+  /// device hears back.
+  Future<void> Function()? onKeyslotUpload;
 
   /// Apply the next push but lose the reply.
   bool dropNextPushReply = false;
@@ -107,6 +114,9 @@ class _Client implements SyncApi {
       throw ApiException(409, 'version_conflict', 'stale');
     }
     s.keyslot = RemoteKeyslot(baseVersion + 1, blob);
+    final hook = s.onKeyslotUpload;
+    s.onKeyslotUpload = null;
+    await hook?.call();
     return baseVersion + 1;
   }
 

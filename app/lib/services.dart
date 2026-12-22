@@ -85,10 +85,27 @@ class App extends ChangeNotifier {
     _afterUnlock();
   }
 
-  /// Throws [CryptoException] on a wrong passphrase.
+  /// Throws [CryptoException] on a wrong passphrase and [KeyslotDamaged]
+  /// when the passphrase is right but the key behind it is not this vault's.
   Future<void> unlock(String passphrase) async {
     await vault.unlock(keyslot!, passphrase);
+    if (!_isThisVaultsKey()) {
+      vault.lock();
+      throw const KeyslotDamaged();
+    }
     _afterUnlock();
+  }
+
+  /// Whether the vault is unlocked with the key its records were made with.
+  bool _isThisVaultsKey() {
+    final check = store.kvGet('key_check');
+    if (check == null) return true;
+    try {
+      vault.openLocal('key_check', base64.decode(check));
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<BioUnlock> unlockWithBiometrics() async {
@@ -103,8 +120,7 @@ class App extends ChangeNotifier {
     try {
       vault.unlockWithKey(base64.decode(r.key!));
       // Prove the stored key is this vault's key before trusting it.
-      final check = store.kvGet('key_check');
-      if (check != null) vault.openLocal('key_check', base64.decode(check));
+      if (!_isThisVaultsKey()) throw const KeyslotDamaged();
     } catch (_) {
       vault.lock();
       await setBiometric(false);
@@ -148,15 +164,32 @@ class App extends ChangeNotifier {
   }
 
   /// Re-wraps the vault key; no record is re-encrypted.
+  ///
+  /// Works on a copy of the key, so the vault may lock before this is done,
+  /// and saves the new keyslot only after opening it again: it is the only
+  /// way back into the vault.
   Future<void> changePassphrase(String current, String next) async {
     final slot = keyslot!;
-    if (!await vault.verify(slot, current)) {
-      throw const CryptoException('wrong passphrase');
+    final key = vault.exportKey();
+    final own = Vault(crypto), check = Vault(crypto);
+    try {
+      own.unlockWithKey(key);
+      if (!await own.verify(slot, current)) {
+        throw const CryptoException('wrong passphrase');
+      }
+      final fresh = await own.changePassphrase(slot, next);
+      await check.unlock(fresh, next);
+      check.openLocal('new keyslot', own.sealLocal('new keyslot', utf8.encode('ok')));
+      // Marked first: a keyslot that is changed but not marked would never
+      // reach the other devices.
+      SyncEngine.markKeyslotChanged(store);
+      store.kvSet('keyslot', fresh.encode());
+    } finally {
+      zero(key);
+      own.lock();
+      check.lock();
     }
-    final fresh = await vault.changePassphrase(slot, next);
-    store.kvSet('keyslot', fresh.encode());
-    SyncEngine.markKeyslotChanged(store);
-    sync.syncNow();
+    unawaited(sync.syncNow());
   }
 
   /// Erases everything on this device.

@@ -57,9 +57,16 @@ class SettingsScreen extends StatelessWidget {
                         if (c.mounted) Navigator.pop(c);
                         if (context.mounted) toast(context, 'Passphrase changed.');
                       } on CryptoException {
+                        if (!c.mounted) return;
                         set(() {
                           busy = false;
                           error = 'The current passphrase is wrong.';
+                        });
+                      } catch (_) {
+                        if (!c.mounted) return;
+                        set(() {
+                          busy = false;
+                          error = 'The passphrase was not changed. Try again.';
                         });
                       }
                     },

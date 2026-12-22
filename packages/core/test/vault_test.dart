@@ -36,6 +36,33 @@ void main() {
     expect(await v.verify(slot2, 'nope'), isFalse);
   });
 
+  test('locking while the passphrase changes does not spoil the new keyslot', () async {
+    final v = Vault(c);
+    final slot = await v.create('correct horse', params: KdfParams.fast);
+    final sealed = v.sealSync('rec-1', b('hello'));
+
+    // The slow part runs in the background; the lock lands in the middle.
+    final changing = v.changePassphrase(slot, 'new one', params: KdfParams.fast);
+    v.lock();
+    final slot2 = await changing;
+
+    final w = Vault(c);
+    await w.unlock(slot2, 'new one');
+    expect(utf8.decode(w.openSync('rec-1', sealed)), 'hello');
+  });
+
+  test('a keyslot holding a wiped key is reported as damaged, not opened', () async {
+    final wiped = Vault(c)..unlockWithKey(Uint8List(32)..[0] = 1);
+    final good = await Vault(c).create('p', params: KdfParams.fast);
+    // What the race above used to save: 32 zero bytes under the passphrase.
+    final kek = await c.argon2id('p', good.salt,
+        opsLimit: good.params.opsLimit, memLimitBytes: good.params.memLimitBytes);
+    final bad = Keyslot(good.vaultId, good.params, good.salt,
+        sealEnvelope(c, kek, Uint8List(32), 'sshsync/v1/keyslot|${good.vaultId}'));
+    await expectLater(wiped.unlock(bad, 'p'), throwsA(isA<KeyslotDamaged>()));
+    expect(wiped.isUnlocked, isTrue, reason: 'left as it was');
+  });
+
   test('tampering anywhere fails; blob bound to record id', () async {
     final v = Vault(c);
     await v.create('p', params: KdfParams.fast);

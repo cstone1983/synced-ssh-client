@@ -287,6 +287,12 @@ class _UnlockScreenState extends State<UnlockScreen> {
         pass.clear();
         focus.requestFocus();
       }
+    } on KeyslotDamaged {
+      if (mounted) {
+        setState(() => error = 'That passphrase is right, but the key it opens is damaged. '
+            '${App.i.biometricEnabled ? 'Unlock with your fingerprint and change the passphrase' : 'Change the passphrase on another device that is still unlocked'}'
+            ' to repair it. If you can\'t, you need an exported backup.');
+      }
     } catch (_) {
       if (mounted) setState(() => error = 'Could not unlock.');
     } finally {

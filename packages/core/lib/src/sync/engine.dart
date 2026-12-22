@@ -183,17 +183,24 @@ class SyncEngine {
   /// so a broken one must not be able to halt sync for everyone.
   Future<bool> _syncKeyslot() async {
     final sk = syncKey;
+    if (sk == null || store.kvGet('keyslot') == null) return true;
+    final remote = await api.getKeyslot();
+
+    // Read after the wait: the passphrase may have changed meanwhile.
     final localText = store.kvGet('keyslot');
-    if (sk == null || localText == null) return true;
+    if (localText == null) return true;
     final local = Keyslot.decode(localText);
     final known = int.tryParse(store.kvGet('keyslot_version') ?? '') ?? 0;
     final dirty = store.kvGet('keyslot_dirty') == '1';
-    final remote = await api.getKeyslot();
 
-    Future<bool> upload(int base) async {
+    Future<bool> upload(int base, [Keyslot? raised]) async {
+      final slot = raised ?? local;
       final v = await api.putKeyslot(
-          base, SyncKey.sealKeyslot(_crypto, sk, local));
+          base, SyncKey.sealKeyslot(_crypto, sk, slot));
       store.kvSet('keyslot_version', '$v');
+      // Changed again during the upload: leave it marked, for the next sync.
+      if (store.kvGet('keyslot') != localText) return true;
+      if (raised != null) store.kvSet('keyslot', raised.encode());
       store.kvSet('keyslot_dirty', null);
       return true;
     }
@@ -216,7 +223,20 @@ class SyncEngine {
     if (theirs.vaultId != local.vaultId) {
       throw StateError('The server belongs to a different vault.');
     }
-    if (dirty) return upload(remote.version);
+    final ours = local.rev, other = theirs.rev;
+    if (dirty) {
+      // The change made here wins, and has to count as the newest.
+      return upload(remote.version,
+          other != null && other >= (ours ?? 0) ? local.withRev(other + 1) : null);
+    }
+    // An older keyslot than this device has: the server was restored from a
+    // backup, or someone put an old one back. Taking it would bring back an
+    // old passphrase, so send the current one instead. A keyslot from an app
+    // that doesn't count changes can only be judged by the server's number.
+    final older = ours != null && other != null && ours != other
+        ? other < ours
+        : remote.version < known;
+    if (older) return upload(remote.version);
     // Passphrase was changed on another device: adopt its keyslot. The vault
     // key is unchanged, so nothing needs re-encrypting.
     store.kvSet('keyslot', theirs.encode());
