@@ -1,0 +1,47 @@
+name: Swipe probe (temporary)
+on:
+  push:
+    branches: [claude/windows-app-t6b8zs]
+    paths: [.github/workflows/swipe-probe.yml, tests/emulator/swipe_probe.sh, app/integration_test/swipe_probe_test.dart]
+permissions:
+  contents: read
+env:
+  OUT: ${{ github.workspace }}/tests/emulator/out
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [main, branch]
+        copy: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Use main's app
+        if: matrix.code == 'main'
+        run: git checkout origin/main -- app/lib packages/core/lib
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "3.50.1", channel: stable, cache: true }
+      - run: bash tests/emulator/start_servers.sh
+      - working-directory: app
+        run: flutter pub get && flutter build apk --debug --target integration_test/swipe_probe_test.dart
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash tests/emulator/swipe_probe.sh
