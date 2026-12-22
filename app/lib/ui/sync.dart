@@ -38,7 +38,8 @@ class _SyncScreenState extends State<SyncScreen> {
     // A block body: setState must not be handed a closure that returns
     // the Future, or the list is never redrawn.
     setState(() {
-      devices = sync.api!.devices();
+      // The list shows a failure itself, if it is still on screen by then.
+      devices = sync.api!.devices()..ignore();
     });
   }
 

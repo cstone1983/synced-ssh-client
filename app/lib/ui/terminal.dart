@@ -465,7 +465,7 @@ class _TerminalPaneState extends State<TerminalPane> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          persist: false,
+          persist: Platform.isAndroid,
           content: Text(url, maxLines: 2, overflow: TextOverflow.ellipsis),
           action: SnackBarAction(
             label: 'Open',

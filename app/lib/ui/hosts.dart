@@ -75,8 +75,10 @@ class _HostsPaneState extends State<HostsPane> {
     final messenger = ScaffoldMessenger.of(context);
     final target = t, username = user;
     messenger.showSnackBar(SnackBar(
-      duration: const Duration(seconds: 12),
-      persist: false, // with an action it would stay, over the New host button
+      // On a PC it would stay over the New host button until closed. Long
+      // enough to check a host key and type a password first.
+      persist: Platform.isAndroid,
+      duration: const Duration(seconds: 30),
       content: Text('Connecting to ${t.host}'),
       action: SnackBarAction(
         label: 'Save this host',
