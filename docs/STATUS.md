@@ -1,6 +1,22 @@
 # Status
 
-Last updated 2026-12-04.
+Last updated 2026-12-22.
+
+## Review fixes (22 December 2026)
+
+- Passphrase: a change survives the vault locking halfway, the new keyslot is
+  opened once before it is saved, and unlocking checks that the key inside is
+  this vault's. Keyslots carry a counter (`rev`), so an older one from a
+  restored server is replaced with the current one. Keyslots from older apps
+  have none and are judged by the server's version number, as before.
+- SSH: one-time codes after a password or a key, servers that only take the
+  password as an answer to a question, jump hosts behind jump hosts, a clear
+  stop when a jump host was deleted, limits on servers that go silent
+  (`ConnectLimits`), and one connection per tab (`ConnectAbort`).
+- Installing a key keeps the last key in a file with no final line break.
+- Import: hosts never get a saved login by username alone; jump hosts that
+  were already saved are linked.
+- Sync: a reply that stops halfway ends with "offline" and is tried again.
 
 ## Play Store release prep (December 2026)
 
