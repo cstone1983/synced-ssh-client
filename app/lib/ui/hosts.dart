@@ -155,7 +155,9 @@ class _HostsPaneState extends State<HostsPane> {
     if (bytes == null || !mounted) return;
     final items = parseSshConfig(String.fromCharCodes(bytes));
     final n = app.importHosts(items);
-    toast(context, n == 0 ? 'No new hosts found (${items.length} already present or none in file).' : 'Imported $n host${n == 1 ? '' : 's'}.');
+    toast(context, n == 0
+        ? 'No new hosts found (${items.length} already present or none in file).'
+        : 'Imported $n host${n == 1 ? '' : 's'}. They ask for a password until you pick a saved login for them.');
   }
 
   Future<void> _importPutty() async {
@@ -179,12 +181,18 @@ class _HostsPaneState extends State<HostsPane> {
       if (mounted) toast(context, 'No PuTTY sessions found in the registry.');
       return;
     }
-    // Import each referenced .ppk as a credential so hosts can link to it.
+    // Import each referenced .ppk as a login, and link its own hosts to it.
     var keys = 0;
+    final logins = <ImportedHost, String>{};
+    final done = <(String, String), String>{};
     for (final h in items) {
-      final path = h.identityFile;
-      if (path == null || path.isEmpty || h.user == null) continue;
-      if (app.credentials.any((c) => c.str('username') == h.user && c.get<String>('private_key') != null)) continue;
+      final path = h.identityFile, user = h.user;
+      if (path == null || path.isEmpty || user == null || app.hasHost(h)) continue;
+      final before = done[(path, user)];
+      if (before != null) {
+        logins[h] = before;
+        continue;
+      }
       try {
         final text = File(path).readAsStringSync();
         String? pass;
@@ -194,7 +202,14 @@ class _HostsPaneState extends State<HostsPane> {
           if (pass == null) continue;
         }
         final key = Keys.import(text, passphrase: pass);
-        app.store.put(RecordType.credential, {
+        final saved = app.credentials
+            .where((c) => c.str('username') == user && c.str('key_fingerprint') == key.fingerprint)
+            .firstOrNull;
+        if (saved != null) {
+          logins[h] = done[(path, user)] = saved.id;
+          continue;
+        }
+        logins[h] = done[(path, user)] = app.store.put(RecordType.credential, {
           'label': '${h.user} (PuTTY key)',
           'username': h.user,
           'private_key': key.privatePem,
@@ -205,7 +220,7 @@ class _HostsPaneState extends State<HostsPane> {
         keys++;
       } catch (_) {}
     }
-    final n = app.importHosts(items);
+    final n = app.importHosts(items, logins: logins);
     if (mounted) toast(context, 'Imported $n host${n == 1 ? '' : 's'}${keys > 0 ? ' and $keys key${keys == 1 ? '' : 's'}' : ''} from PuTTY.');
   }
 
@@ -516,6 +531,20 @@ class _HostEditorState extends State<HostEditor> {
     'auto_reconnect': false,
     ...?widget.host?.fields,
   };
+
+  /// The jump host was deleted. Shown as Direct, and saving makes it so.
+  bool jumpGone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final jump = f['jump_host_id'] as String?;
+    if (jump != null && app.store.get(jump) == null) {
+      jumpGone = true;
+      f['jump_host_id'] = null;
+    }
+  }
+
   late final nick = TextEditingController(text: f['nickname'] as String?);
   late final hostname = TextEditingController(text: f['hostname'] as String?);
   late final port = TextEditingController(text: '${f['port'] ?? 22}');
@@ -764,7 +793,12 @@ class _HostEditorState extends State<HostEditor> {
               DropdownButtonFormField<String?>(
                 initialValue: app.store.get(f['jump_host_id'] as String?)?.id,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Connect via (jump host)'),
+                decoration: InputDecoration(
+                    labelText: 'Connect via (jump host)',
+                    helperMaxLines: 3,
+                    helperText: jumpGone && f['jump_host_id'] == null
+                        ? 'Its jump host was deleted. Pick another, or save to connect directly.'
+                        : null),
                 items: [
                   const DropdownMenuItem(value: null, child: Text('Direct')),
                   for (final h in others) DropdownMenuItem(value: h.id, child: Text(h.str('nickname'), overflow: TextOverflow.ellipsis)),

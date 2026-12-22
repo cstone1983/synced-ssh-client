@@ -159,19 +159,26 @@ class DialogPrompts implements SshPrompts {
       barrierDismissible: false,
       builder: (c) => AlertDialog(
         title: Text('Sign in to $label'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (instruction.trim().isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(instruction)),
-          for (var i = 0; i < prompts.length; i++)
+          for (var i = 0; i < prompts.length; i++) ...[
+            // Some servers list the choices (push, call, text) above the
+            // question itself.
+            if (prompts[i].text.trim().contains('\n'))
+              Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(prompts[i].text.trim().split('\n').sublist(0, prompts[i].text.trim().split('\n').length - 1).join('\n').trim())),
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: TextField(
                 controller: ctls[i],
                 autofocus: i == 0,
                 obscureText: !prompts[i].echo,
-                decoration: InputDecoration(labelText: prompts[i].text.trim().replaceAll(RegExp(r':$'), '')),
+                decoration: InputDecoration(labelText: prompts[i].text.trim().split('\n').last.trim().replaceAll(RegExp(r':$'), '')),
               ),
             ),
-        ]),
+          ],
+        ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(c, [for (final t in ctls) t.text]), child: const Text('Continue')),

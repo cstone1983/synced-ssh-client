@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -117,6 +118,20 @@ abstract class SyncApi {
   int get lastServerTime;
 }
 
+/// Sends [req] and reads the whole reply. Throws a [TimeoutException] when
+/// nothing arrives for [silence], also halfway through the reply: a phone
+/// that changes networks then would otherwise wait for the rest for ever.
+Future<http.Response> sendWithin(
+    http.Client client, http.BaseRequest req, Duration silence) async {
+  final res = await client.send(req).timeout(silence);
+  return http.Response.bytes(
+      await http.ByteStream(res.stream.timeout(silence)).toBytes(),
+      res.statusCode,
+      request: res.request,
+      headers: res.headers,
+      reasonPhrase: res.reasonPhrase);
+}
+
 /// Decides whether a sync server URL may be used.
 class UrlPolicy {
   /// Returns null if allowed, otherwise the reason it is refused.
@@ -180,8 +195,14 @@ class HttpSyncApi implements SyncApi {
   @override
   int lastServerTime = 0;
 
+  /// How long the server may stay silent, before its reply or during it.
+  final Duration timeout;
+
   HttpSyncApi(String baseUrl, this.token,
-      {http.Client? client, this.pendingToken, this.saveTokens})
+      {http.Client? client,
+      this.pendingToken,
+      this.saveTokens,
+      this.timeout = const Duration(seconds: 20)})
       : base = Uri.parse(baseUrl.trim().replaceAll(RegExp(r'/+$'), '')),
         _http = client ?? http.Client();
 
@@ -275,8 +296,7 @@ class HttpSyncApi implements SyncApi {
     }
     final http.Response res;
     try {
-      res = await http.Response.fromStream(
-          await _http.send(req).timeout(const Duration(seconds: 20)));
+      res = await sendWithin(_http, req, timeout);
     } on ApiException {
       rethrow;
     } catch (e) {
