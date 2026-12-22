@@ -36,7 +36,7 @@ jobs:
           channel: stable
           cache: true
       - uses: astral-sh/setup-uv@v5
-      - run: sudo apt-get update && sudo apt-get install -y putty-tools openssh-server
+      - run: sudo apt-get update && sudo apt-get install -y putty-tools openssh-server libpam-google-authenticator
       - name: Analyze and test (unit + two-client integration against the real server)
         working-directory: packages/core
         run: |

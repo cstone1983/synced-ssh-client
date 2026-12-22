@@ -85,10 +85,27 @@ class App extends ChangeNotifier {
     _afterUnlock();
   }
 
-  /// Throws [CryptoException] on a wrong passphrase.
+  /// Throws [CryptoException] on a wrong passphrase and [KeyslotDamaged]
+  /// when the passphrase is right but the key behind it is not this vault's.
   Future<void> unlock(String passphrase) async {
     await vault.unlock(keyslot!, passphrase);
+    if (!_isThisVaultsKey()) {
+      vault.lock();
+      throw const KeyslotDamaged();
+    }
     _afterUnlock();
+  }
+
+  /// Whether the vault is unlocked with the key its records were made with.
+  bool _isThisVaultsKey() {
+    final check = store.kvGet('key_check');
+    if (check == null) return true;
+    try {
+      vault.openLocal('key_check', base64.decode(check));
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<BioUnlock> unlockWithBiometrics() async {
@@ -103,8 +120,7 @@ class App extends ChangeNotifier {
     try {
       vault.unlockWithKey(base64.decode(r.key!));
       // Prove the stored key is this vault's key before trusting it.
-      final check = store.kvGet('key_check');
-      if (check != null) vault.openLocal('key_check', base64.decode(check));
+      if (!_isThisVaultsKey()) throw const KeyslotDamaged();
     } catch (_) {
       vault.lock();
       await setBiometric(false);
@@ -148,15 +164,32 @@ class App extends ChangeNotifier {
   }
 
   /// Re-wraps the vault key; no record is re-encrypted.
+  ///
+  /// Works on a copy of the key, so the vault may lock before this is done,
+  /// and saves the new keyslot only after opening it again: it is the only
+  /// way back into the vault.
   Future<void> changePassphrase(String current, String next) async {
     final slot = keyslot!;
-    if (!await vault.verify(slot, current)) {
-      throw const CryptoException('wrong passphrase');
+    final key = vault.exportKey();
+    final own = Vault(crypto), check = Vault(crypto);
+    try {
+      own.unlockWithKey(key);
+      if (!await own.verify(slot, current)) {
+        throw const CryptoException('wrong passphrase');
+      }
+      final fresh = await own.changePassphrase(slot, next);
+      await check.unlock(fresh, next);
+      check.openLocal('new keyslot', own.sealLocal('new keyslot', utf8.encode('ok')));
+      // Marked first: a keyslot that is changed but not marked would never
+      // reach the other devices.
+      SyncEngine.markKeyslotChanged(store);
+      store.kvSet('keyslot', fresh.encode());
+    } finally {
+      zero(key);
+      own.lock();
+      check.lock();
     }
-    final fresh = await vault.changePassphrase(slot, next);
-    store.kvSet('keyslot', fresh.encode());
-    SyncEngine.markKeyslotChanged(store);
-    sync.syncNow();
+    unawaited(sync.syncNow());
   }
 
   /// Erases everything on this device.
@@ -237,40 +270,66 @@ class App extends ChangeNotifier {
   TerminalSession connect(Rec host) =>
       sessions.openHost(host, defaultKeepalive: setting<int>('keepalive'));
 
+  static String _address(String hostname, int port) => '${hostname.toLowerCase()}:$port';
+
+  /// Whether a host with this address is already saved.
+  bool hasHost(ImportedHost h) =>
+      hosts.any((r) => _address(r.str('hostname'), r.integer('port', 22)) == _address(h.hostname, h.port));
+
   /// Adds imported hosts, skipping ones already present (same hostname and
-  /// port). Returns how many were added.
-  int importHosts(List<ImportedHost> items) {
-    final existing = {
-      for (final h in hosts) '${h.str('hostname').toLowerCase()}:${h.integer('port', 22)}'
-    };
+  /// port). Returns how many were added. [logins] says which saved login goes
+  /// with an item, for a key imported along with it.
+  int importHosts(List<ImportedHost> items, {Map<ImportedHost, String> logins = const {}}) {
+    // Host ids by address, and what a jump host may be called.
+    final byAddress = <String, String>{}, byName = <String, String>{};
+    for (final h in hosts) {
+      byAddress[_address(h.str('hostname'), h.integer('port', 22))] = h.id;
+      byName[h.str('hostname').toLowerCase()] = h.id;
+    }
+    for (final h in hosts) {
+      byName[h.str('nickname').toLowerCase()] = h.id;
+    }
     final groupIds = {for (final g in groups) g.str('name').toLowerCase(): g.id};
-    final creds = {for (final c in credentials) c.str('username'): c.id};
-    // A user with no login yet gets one that asks for the password, as
-    // "Save this host" does after a quick connect. Otherwise the host shows
-    // "no login" and can't be opened.
+    // Imported hosts get a login that asks for the password, as "Save this
+    // host" does after a quick connect. A saved login with the same username
+    // is never picked for them: "root" on one server says nothing about
+    // "root" on another, and its password would be sent there. One that holds
+    // no secret can be shared.
+    final creds = {
+      for (final c in credentials)
+        if (c.flag('prompt_password') &&
+            c.str('password').isEmpty &&
+            c.str('private_key').isEmpty)
+          c.str('username'): c.id
+    };
     String? credFor(String? user) {
       final u = user?.trim();
       if (u == null || u.isEmpty) return null;
-      return creds[u] ??= store.put(
-          RecordType.credential, {'label': u, 'username': u, 'prompt_password': true});
+      return creds[u] ??= store.put(RecordType.credential, {
+        'label': credentials.any((c) => c.str('label') == u) ? '$u (asks for password)' : u,
+        'username': u,
+        'prompt_password': true,
+      });
     }
-    final byName = <String, String>{};
-    var added = 0;
+    final fresh = <ImportedHost, String>{};
     for (final h in items) {
-      final key = '${h.hostname.toLowerCase()}:${h.port}';
-      if (existing.contains(key)) continue;
-      existing.add(key);
+      final key = _address(h.hostname, h.port);
+      final have = byAddress[key];
+      if (have != null) {
+        byName[h.nickname.toLowerCase()] = have;
+        continue;
+      }
       String? groupId;
       final g = h.group?.trim();
       if (g != null && g.isNotEmpty) {
         groupId = groupIds[g.toLowerCase()] ??=
             store.put(RecordType.group, {'name': g});
       }
-      byName[h.nickname] = store.put(RecordType.host, {
+      fresh[h] = byAddress[key] = byName[h.nickname.toLowerCase()] = store.put(RecordType.host, {
         'nickname': h.nickname,
         'hostname': h.hostname,
         'port': h.port,
-        'credential_id': credFor(h.user),
+        'credential_id': logins[h] ?? credFor(h.user),
         'auth_order': AuthOrder.keyThenPassword,
         'group_id': groupId,
         'tags': h.tags,
@@ -278,14 +337,23 @@ class App extends ChangeNotifier {
           if (h.identityFile != null) 'Key file: ${h.identityFile}',
         ].join('\n'),
       });
-      added++;
     }
-    // Second pass: link jump hosts by nickname.
-    for (final h in items) {
-      final id = byName[h.nickname], via = byName[h.proxyJump];
-      if (id != null && via != null) store.update(id, {'jump_host_id': via});
-    }
-    return added;
+    // Second pass: link jump hosts, also ones that were here before. One that
+    // can't be found goes in the notes, so it isn't lost without a word.
+    fresh.forEach((h, id) {
+      final jump = h.proxyJump;
+      if (jump == null || jump.isEmpty) return;
+      final via = byName[jump.toLowerCase()];
+      if (via != null && via != id) {
+        store.update(id, {'jump_host_id': via});
+      } else {
+        final notes = store.get(id)!.str('notes');
+        store.update(id, {
+          'notes': [if (notes.isNotEmpty) notes, 'Jump host not found when imported: $jump'].join('\n')
+        });
+      }
+    });
+    return fresh.length;
   }
 }
 

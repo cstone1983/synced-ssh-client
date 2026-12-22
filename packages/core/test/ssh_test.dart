@@ -19,6 +19,7 @@ class Prompts implements SshPrompts {
   String? passwordAnswer;
   final hostKeyQuestions = <HostKeyQuestion>[];
   final passwordCalls = <bool>[];
+  final labels = <String>[];
 
   @override
   Future<bool> confirmHostKey(HostKeyQuestion q) async {
@@ -29,16 +30,27 @@ class Prompts implements SshPrompts {
   @override
   Future<String?> password(String label, {required bool retry}) async {
     passwordCalls.add(retry);
+    labels.add(label);
     final p = passwordAnswer;
     passwordAnswer = null;
     return p;
   }
 
+  /// Answers for questions that are not a plain password, in order.
+  final otherAnswers = <String>[];
+  final otherQuestions = <String>[];
+
   @override
   Future<List<String>?> keyboardInteractive(String label, String instruction,
-          List<InteractivePrompt> prompts) async =>
-      null;
+      List<InteractivePrompt> prompts) async {
+    otherQuestions.addAll(prompts.map((p) => p.text.trim()));
+    if (otherAnswers.isEmpty) return null;
+    return [for (final _ in prompts) otherAnswers.removeAt(0)];
+  }
 }
+
+const codeModule =
+    '/usr/lib/x86_64-linux-gnu/security/pam_google_authenticator.so';
 
 bool get canRun =>
     Platform.isLinux &&
@@ -378,11 +390,175 @@ AllowTcpForwarding yes
     mgr.close(s);
   });
 
+  group('a one-time code', () {
+    const codePort = 22924;
+    Process? codeSshd;
+    late File codes;
+
+    // An sshd with its own PAM service, so the machine's own sign-in rules
+    // are left alone. OpenSSH before 9.8 names the service after the program;
+    // later ones have a setting for it, which the older ones refuse.
+    Future<void> start(String methods, List<String> pam) async {
+      codeSshd?.kill();
+      await codeSshd?.exitCode;
+      const name = 'sshsync-code-sshd';
+      final bin = '${tmp.path}/$name';
+      if (!File(bin).existsSync()) File('/usr/sbin/sshd').copySync(bin);
+      File('/etc/pam.d/$name').writeAsStringSync('${pam.join('\n')}\naccount required pam_permit.so\nsession required pam_permit.so\n');
+      final config = File('${tmp.path}/code_config');
+      final settings = '''
+Port $codePort
+ListenAddress 127.0.0.1
+HostKey ${tmp.path}/hostkey
+PidFile none
+PasswordAuthentication no
+KbdInteractiveAuthentication yes
+PubkeyAuthentication yes
+AuthenticationMethods $methods
+UsePAM yes
+AllowUsers $user
+''';
+      config.writeAsStringSync('${settings}PAMServiceName $name\n');
+      if (Process.runSync(bin, ['-t', '-f', config.path]).exitCode != 0) {
+        config.writeAsStringSync(settings);
+      }
+      codeSshd = await Process.start(bin, ['-D', '-e', '-f', config.path]);
+      codeSshd!.stderr.drain<void>();
+      codeSshd!.stdout.drain<void>();
+      for (var i = 0; i < 50; i++) {
+        try {
+          (await Socket.connect('127.0.0.1', codePort)).destroy();
+          return;
+        } catch (_) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      }
+      fail('sshd did not start');
+    }
+
+    setUp(() {
+      codes = File('${tmp.path}/codes');
+      if (codes.existsSync()) codes.deleteSync();
+      // Two single-use codes; the time-based secret isn't used here.
+      codes.writeAsStringSync('ABCDEFGHIJKLMNOPQRSTUVWXYZ\n" TOTP_AUTH\n12345678\n87654321\n');
+      Process.runSync('chmod', ['400', codes.path]);
+    });
+    tearDown(() async {
+      codeSshd?.kill();
+      await codeSshd?.exitCode;
+      codeSshd = null;
+      final f = File('/etc/pam.d/sshsync-code-sshd');
+      if (f.existsSync()) f.deleteSync();
+    });
+
+    final code = 'auth required $codeModule secret=';
+
+    test('after the password: asked for in the server\'s words, password not reused', () async {
+      await start('keyboard-interactive', ['auth required pam_unix.so', '$code${codes.path} user=root']);
+      prompts.otherAnswers.add('12345678');
+      final conn = await sshConnect(spec(p: codePort), mgr.knownHosts, prompts);
+      expect(utf8.decode(await conn.client.run('echo in')).trim(), 'in');
+      conn.close();
+      expect(prompts.otherQuestions, ['Verification code:']);
+      expect(prompts.passwordCalls, isEmpty, reason: 'the saved password answered the first question');
+
+      // Not saved: the password is asked for once, then the code.
+      prompts.passwordAnswer = pass;
+      prompts.otherAnswers.add('87654321');
+      (await sshConnect(spec(p: codePort, password: null), mgr.knownHosts, prompts)).close();
+      expect(prompts.passwordCalls, [false]);
+    });
+
+    test('a server that only takes the password as an answer to its question', () async {
+      await start('keyboard-interactive', ['auth required pam_unix.so']);
+      (await sshConnect(spec(p: codePort), mgr.knownHosts, prompts)).close();
+      expect(prompts.passwordCalls, isEmpty, reason: 'the saved one is right');
+
+      prompts.passwordAnswer = pass;
+      (await sshConnect(spec(p: codePort, password: 'wrong'), mgr.knownHosts, prompts)).close();
+      expect(prompts.passwordCalls, [true]);
+    });
+
+    test('a wrong code says so and does not blame the password', () async {
+      await start('keyboard-interactive', ['auth required pam_unix.so', '$code${codes.path} user=root']);
+      prompts.otherAnswers.add('00000000');
+      await expectLater(
+          sshConnect(spec(p: codePort), mgr.knownHosts, prompts),
+          throwsA(isA<SshFailure>()
+              .having((e) => e.kind, 'kind', SshFailureKind.auth)
+              .having((e) => e.message, 'message', contains('the code'))));
+      expect(prompts.passwordCalls, isEmpty);
+    });
+
+    test('after a key: the saved password is never sent as the code', () async {
+      final key = Keys.generateEd25519(c);
+      final first = await sshConnect(spec(), mgr.knownHosts, prompts);
+      await installPublicKey(first.client, key.publicLine);
+      first.close();
+      await start('publickey,keyboard-interactive', ['$code${codes.path} user=root']);
+      for (final (order, answer) in [
+        (AuthOrder.keyThenPassword, '12345678'),
+        (AuthOrder.keyOnly, '87654321'),
+      ]) {
+        prompts.otherAnswers.add(answer);
+        (await sshConnect(spec(p: codePort, key: key.privatePem, order: order), mgr.knownHosts, prompts)).close();
+      }
+      expect(prompts.otherQuestions, ['Verification code:', 'Verification code:']);
+      expect(prompts.passwordCalls, isEmpty);
+    });
+  }, skip: File(codeModule).existsSync() ? null : 'needs libpam-google-authenticator');
+
+  test('install key: a file with no line break at the end keeps its last key', () async {
+    final old = Keys.generateEd25519(c, comment: 'old key');
+    final added = Keys.generateEd25519(c, comment: 'new key');
+    final auth = File('/home/$user/.ssh/authorized_keys');
+    auth.parent.createSync(recursive: true);
+    auth.writeAsStringSync(old.publicLine);
+    Process.runSync('chown', ['-R', '$user:$user', auth.parent.path]);
+    Process.runSync('chmod', ['700', auth.parent.path]);
+    addTearDown(auth.deleteSync);
+
+    final conn = await sshConnect(spec(), mgr.knownHosts, prompts);
+    await installPublicKey(conn.client, added.publicLine);
+    await installPublicKey(conn.client, added.publicLine);
+    expect(auth.readAsStringSync(), '${old.publicLine}\n${added.publicLine}\n');
+
+    // And an empty file gets no blank line.
+    auth.writeAsStringSync('');
+    await installPublicKey(conn.client, added.publicLine);
+    expect(auth.readAsStringSync(), '${added.publicLine}\n');
+    conn.close();
+  });
+
   test('jump host: connects through another SSH hop', () async {
     final conn = await sshConnect(spec(jump: spec()), mgr.knownHosts, prompts);
     final out = utf8.decode(await conn.client.run('echo via-jump'));
     expect(out.trim(), 'via-jump');
     conn.close();
+  });
+
+  test('jump host: one behind another, and the failing one is named', () async {
+    final id = store.put('credential', {'label': 'c', 'username': user, 'password': pass});
+    Rec hop(String name, {String? jump, String? cred}) => store.get(store.put('host', {
+          'nickname': name, 'hostname': '127.0.0.1', 'port': port,
+          'credential_id': cred ?? id, 'jump_host_id': jump}))!;
+    final outer = hop('outer'), inner = hop('inner', jump: outer.id);
+    final target = ConnectSpec.fromHost(store, hop('target', jump: inner.id));
+    expect(target.jump!.jump!.label, 'outer');
+    final conn = await sshConnect(target, mgr.knownHosts, prompts);
+    expect(conn.via!.via, isNotNull);
+    expect(utf8.decode(await conn.client.run('echo deep')).trim(), 'deep');
+    conn.close();
+
+    // The jump host refuses its password: the question is about the jump
+    // host, and the target's password is never asked for.
+    final wrong = store.put('credential', {'label': 'w', 'username': user, 'password': 'wrong'});
+    final bad = ConnectSpec.fromHost(store, hop('target2', jump: hop('bastion', cred: wrong).id));
+    prompts.passwordCalls.clear();
+    prompts.passwordAnswer = 'also wrong';
+    await expectLater(sshConnect(bad, mgr.knownHosts, prompts),
+        throwsA(isA<SshFailure>().having((e) => e.kind, 'kind', SshFailureKind.cancelled)));
+    expect(prompts.labels.toSet(), {'bastion'});
   });
 
   test('local, remote and dynamic forwards', () async {

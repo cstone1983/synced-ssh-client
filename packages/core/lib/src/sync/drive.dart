@@ -29,7 +29,12 @@ class DriveFiles implements CloudFiles {
   @override
   int serverTime = 0;
 
-  DriveFiles(this.token, {http.Client? client}) : _http = client ?? http.Client();
+  /// How long Drive may stay silent, before its reply or during it.
+  final Duration timeout;
+
+  DriveFiles(this.token,
+      {http.Client? client, this.timeout = const Duration(seconds: 30)})
+      : _http = client ?? http.Client();
 
   void close() => _http.close();
 
@@ -45,8 +50,7 @@ class DriveFiles implements CloudFiles {
         req.body = body;
       }
       try {
-        return await http.Response.fromStream(
-            await _http.send(req).timeout(const Duration(seconds: 30)));
+        return await sendWithin(_http, req, timeout);
       } catch (e) {
         // Never put the request (it carries the token) in the message.
         throw OfflineException('Google Drive unreachable (${e.runtimeType})');

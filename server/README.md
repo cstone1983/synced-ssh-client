@@ -280,6 +280,10 @@ everything again from the start and uploads whatever the server lost, and its
 Sync screen says so. Older app builds don't notice; disconnect and reconnect
 them.
 
+A passphrase changed after the backup stays changed: devices put the current
+passphrase-protected key back on the server (app builds from 22 December 2026
+on). An older build goes back to the passphrase from the time of the backup.
+
 The backup holds only ciphertext, device names and token hashes. It is still
 worth keeping private. The app's own encrypted export is the backup that
 restores onto a clean install without any server.

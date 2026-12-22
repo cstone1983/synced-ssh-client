@@ -374,6 +374,115 @@ void main() {
     expect(server.records, isEmpty);
   });
 
+  group('passphrase and an old keyslot on the server', () {
+    late Uint8List sk;
+    setUp(() => sk = SyncKey.generate(c));
+
+    Device dev(String n, {Keyslot? from}) {
+      final v = Vault(c)..unlockWithKey(first.exportKey());
+      final s = Store.memory(v, now: () => clock += 10);
+      s.kvSet('keyslot', (from ?? slot).encode());
+      return Device(s, SyncEngine(s, server.client(n), syncKey: sk));
+    }
+
+    Keyslot on(Device d) => Keyslot.decode(d.store.kvGet('keyslot')!);
+
+    Future<void> change(Device d, String next) async {
+      final fresh = await d.store.vault
+          .changePassphrase(on(d), next, params: KdfParams.fast);
+      SyncEngine.markKeyslotChanged(d.store);
+      d.store.kvSet('keyslot', fresh.encode());
+    }
+
+    Future<void> opensWith(Device d, String pass) async =>
+        expect(await Vault(c).verify(on(d), pass), isTrue,
+            reason: '"$pass" must open the vault');
+
+    test('restoring the server does not bring the old passphrase back', () async {
+      final a = dev('a'), b = dev('b');
+      await a.sync();
+      await b.sync();
+      final backup = server.backup();
+      await change(a, 'new passphrase');
+      await a.sync();
+      await b.sync();
+      await opensWith(b, 'new passphrase');
+
+      server.restore(backup);
+      expect(await a.sync(), isTrue);
+      expect(await b.sync(), isTrue);
+      await opensWith(a, 'new passphrase');
+      await opensWith(b, 'new passphrase');
+
+      // The server has the new one again, so a device joining now gets it.
+      final now = SyncKey.openKeyslot(c, sk, server.keyslot!.blob);
+      expect(await Vault(c).verify(now, 'new passphrase'), isTrue);
+      expect(await Vault(c).verify(now, 'passphrase'), isFalse);
+    });
+
+    test('an old keyslot put back under a new number is not taken', () async {
+      final a = dev('a'), b = dev('b');
+      await a.sync();
+      await b.sync();
+      final old = server.keyslot!;
+      await change(a, 'new passphrase');
+      await a.sync();
+      await b.sync();
+
+      server.keyslot = RemoteKeyslot(server.keyslot!.version + 5, old.blob);
+      expect(await b.sync(), isTrue);
+      expect(await a.sync(), isTrue);
+      await opensWith(a, 'new passphrase');
+      await opensWith(b, 'new passphrase');
+    });
+
+    test('a keyslot from an app before the counter: changes still arrive', () async {
+      // An older app writes no counter, also when it changes the passphrase.
+      Keyslot plain(Keyslot k) => Keyslot.fromJson(k.toJson()..remove('rev'));
+      final a = dev('a', from: plain(slot)), b = dev('b', from: plain(slot));
+      await a.sync();
+      await b.sync();
+      await change(a, 'second');
+      await a.sync();
+      await b.sync();
+      await opensWith(b, 'second');
+
+      final byOldApp = plain(await first.changePassphrase(slot, 'third', params: KdfParams.fast));
+      server.keyslot = RemoteKeyslot(
+          server.keyslot!.version + 1, SyncKey.sealKeyslot(c, sk, byOldApp));
+      await a.sync();
+      await opensWith(a, 'third');
+    });
+
+    test('changed on two devices at once: the last upload wins everywhere', () async {
+      final a = dev('a'), b = dev('b');
+      await a.sync();
+      await b.sync();
+      await change(a, 'from a, first');
+      await change(a, 'from a, second');
+      await change(b, 'from b');
+      await a.sync();
+      await b.sync();
+      await a.sync();
+      await b.sync();
+      await opensWith(a, 'from b');
+      await opensWith(b, 'from b');
+    });
+
+    test('changed again while the last change uploads: still gets sent', () async {
+      final a = dev('a'), b = dev('b');
+      await a.sync();
+      await b.sync();
+      await change(a, 'second');
+      server.onKeyslotUpload = () => change(a, 'third');
+      await a.sync();
+      await a.sync();
+      await b.sync();
+      await opensWith(a, 'third');
+      await opensWith(b, 'third');
+    });
+  });
+
   group('server restored from an older backup', () {
     test('a device that was ahead sends back what the server lost', () async {
       final a = device('a'), b = device('b');

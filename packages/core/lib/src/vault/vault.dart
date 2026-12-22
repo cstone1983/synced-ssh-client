@@ -33,7 +33,15 @@ class Keyslot {
   final KdfParams params;
   final Uint8List salt;
   final Uint8List wrapped;
-  Keyslot(this.vaultId, this.params, this.salt, this.wrapped);
+
+  /// Goes up by one with every passphrase change, so an older keyslot can be
+  /// told from a newer one whatever the server says. Null in keyslots written
+  /// by apps from before 2026-12-22.
+  final int? rev;
+  Keyslot(this.vaultId, this.params, this.salt, this.wrapped, {this.rev});
+
+  Keyslot withRev(int rev) =>
+      Keyslot(vaultId, params, salt, wrapped, rev: rev);
 
   Map<String, dynamic> toJson() => {
         'v': 1,
@@ -43,6 +51,7 @@ class Keyslot {
         'mem': params.memLimitBytes,
         'salt': base64.encode(salt),
         'wrapped': base64.encode(wrapped),
+        if (rev != null) 'rev': rev,
       };
 
   String encode() => jsonEncode(toJson());
@@ -56,11 +65,19 @@ class Keyslot {
       params,
       base64.decode(j['salt'] as String),
       base64.decode(j['wrapped'] as String),
+      rev: j['rev'] as int?,
     );
   }
 
   static Keyslot decode(String s) =>
       fromJson(jsonDecode(s) as Map<String, dynamic>);
+}
+
+/// The passphrase opened the keyslot, but the key inside is not the vault's.
+class KeyslotDamaged implements Exception {
+  const KeyslotDamaged();
+  @override
+  String toString() => 'KeyslotDamaged';
 }
 
 /// Envelope: version(1) ‖ key_version(1) ‖ nonce(24) ‖ ciphertext+tag.
@@ -112,30 +129,35 @@ class Vault {
       {KdfParams params = KdfParams.standard}) async {
     final vk = crypto.randomBytes(CryptoBox.keyBytes);
     final vaultId = uuidFromBytes(crypto.randomBytes(16));
-    final slot = await _wrap(vk, vaultId, passphrase, params);
+    final slot = await _wrap(vk, vaultId, passphrase, params, 0);
     _setKey(vk);
     return slot;
   }
 
   Future<Keyslot> _wrap(Uint8List vk, String vaultId, String passphrase,
-      KdfParams params) async {
+      KdfParams params, int rev) async {
     final salt = crypto.randomBytes(CryptoBox.saltBytes);
     final kek = await crypto.argon2id(passphrase, salt,
         opsLimit: params.opsLimit, memLimitBytes: params.memLimitBytes);
     try {
       return Keyslot(
-          vaultId, params, salt, sealEnvelope(crypto, kek, vk, _wrapAad(vaultId)));
+          vaultId, params, salt, sealEnvelope(crypto, kek, vk, _wrapAad(vaultId)),
+          rev: rev);
     } finally {
       zero(kek);
     }
   }
 
-  /// Throws [CryptoException] on a wrong passphrase.
+  /// Throws [CryptoException] on a wrong passphrase, and [KeyslotDamaged] if
+  /// the keyslot holds a wiped key: apps before 2026-12-22 could save one
+  /// when the vault locked during a passphrase change.
   Future<void> unlock(Keyslot slot, String passphrase) async {
     final kek = await crypto.argon2id(passphrase, slot.salt,
         opsLimit: slot.params.opsLimit, memLimitBytes: slot.params.memLimitBytes);
     try {
-      _setKey(openEnvelope(crypto, kek, slot.wrapped, _wrapAad(slot.vaultId)));
+      final vk = openEnvelope(crypto, kek, slot.wrapped, _wrapAad(slot.vaultId));
+      if (vk.every((b) => b == 0)) throw const KeyslotDamaged();
+      _setKey(vk);
     } on CryptoException {
       throw const CryptoException('wrong passphrase');
     } finally {
@@ -143,12 +165,15 @@ class Vault {
     }
   }
 
-  /// Checks a passphrase without changing lock state.
+  /// Checks a passphrase without changing lock state. True for a damaged
+  /// keyslot too: the passphrase itself is right.
   Future<bool> verify(Keyslot slot, String passphrase) async {
     final probe = Vault(crypto);
     try {
       await probe.unlock(slot, passphrase);
       probe.lock();
+      return true;
+    } on KeyslotDamaged {
       return true;
     } on CryptoException {
       return false;
@@ -172,10 +197,19 @@ class Vault {
 
   /// Re-wraps the same vault key under a new passphrase. No record is
   /// re-encrypted: that is the point of the key-encryption-key design.
+  ///
+  /// Still gives a good keyslot if the vault locks before this is done.
   Future<Keyslot> changePassphrase(Keyslot current, String newPassphrase,
-      {KdfParams params = KdfParams.standard}) {
-    _requireUnlocked();
-    return _wrap(_vk!, current.vaultId, newPassphrase, params);
+      {KdfParams params = KdfParams.standard}) async {
+    // A copy, because lock() wipes the live key in place and the slow key
+    // derivation leaves plenty of time for that.
+    final vk = exportKey();
+    try {
+      return await _wrap(vk, current.vaultId, newPassphrase, params,
+          (current.rev ?? 0) + 1);
+    } finally {
+      zero(vk);
+    }
   }
 
   void _setKey(Uint8List vk) {
