@@ -395,8 +395,9 @@ AllowTcpForwarding yes
     Process? codeSshd;
     late File codes;
 
-    // An sshd with its own PAM service (named after the program), so the
-    // machine's own sign-in rules are left alone.
+    // An sshd with its own PAM service, so the machine's own sign-in rules
+    // are left alone. OpenSSH before 9.8 names the service after the program;
+    // later ones have a setting for it, which the older ones refuse.
     Future<void> start(String methods, List<String> pam) async {
       codeSshd?.kill();
       await codeSshd?.exitCode;
@@ -404,7 +405,8 @@ AllowTcpForwarding yes
       final bin = '${tmp.path}/$name';
       if (!File(bin).existsSync()) File('/usr/sbin/sshd').copySync(bin);
       File('/etc/pam.d/$name').writeAsStringSync('${pam.join('\n')}\naccount required pam_permit.so\nsession required pam_permit.so\n');
-      File('${tmp.path}/code_config').writeAsStringSync('''
+      final config = File('${tmp.path}/code_config');
+      final settings = '''
 Port $codePort
 ListenAddress 127.0.0.1
 HostKey ${tmp.path}/hostkey
@@ -415,8 +417,12 @@ PubkeyAuthentication yes
 AuthenticationMethods $methods
 UsePAM yes
 AllowUsers $user
-''');
-      codeSshd = await Process.start(bin, ['-D', '-e', '-f', '${tmp.path}/code_config']);
+''';
+      config.writeAsStringSync('${settings}PAMServiceName $name\n');
+      if (Process.runSync(bin, ['-t', '-f', config.path]).exitCode != 0) {
+        config.writeAsStringSync(settings);
+      }
+      codeSshd = await Process.start(bin, ['-D', '-e', '-f', config.path]);
       codeSshd!.stderr.drain<void>();
       codeSshd!.stdout.drain<void>();
       for (var i = 0; i < 50; i++) {
