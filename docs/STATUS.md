@@ -27,7 +27,9 @@ Fixed or added since 0.1.0:
 - Installer: closes a running copy, removes files a new version no longer
   has, shows up properly in the Apps list, and on uninstall asks before
   touching the vault (kept by default).
-- Free and Pro: `store/billing.md`, "Windows". Off until Pro is on sale.
+- Free and Pro: everything is free on Windows for now. The split is built but
+  switched off; `store/billing.md`, "Windows", lists what is set aside for
+  Pro. It goes on only when the owner says so.
 
 Checked on every push by two CI jobs on a real Windows machine:
 `windows-app` drives the app (`app/integration_test/windows_test.dart`), and

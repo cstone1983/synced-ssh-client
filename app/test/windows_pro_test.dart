@@ -1,5 +1,6 @@
-// The Windows copy as it runs once Pro is on sale: free and basic until a
-// phone in the same vault has Pro. Runs on Linux with the gate switched on.
+// The Windows copy as it runs if its Pro features are separated: basic until
+// a phone in the same vault has Pro. Runs on Linux with the gate switched on.
+// The first test is the copy as it ships now, with everything free.
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,6 +14,7 @@ import 'package:sshsync/services.dart';
 import 'package:sshsync/ui/dialogs.dart';
 import 'package:sshsync/ui/hosts.dart';
 import 'package:sshsync/ui/pro.dart';
+import 'package:sshsync/ui/settings.dart';
 import 'package:sshsync/ui/sync.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
@@ -56,6 +58,28 @@ void main() {
     for (final d in dirs) {
       d.deleteSync(recursive: true);
     }
+  });
+
+  testWidgets('as shipped now, everything is free and no screen asks for Pro', (tester) async {
+    final pc = await tester.runAsync(() async {
+      final a = await device('free', windows: false);
+      await a.createVault(pass);
+      return a;
+    });
+    App.i = pc!;
+    for (final f in ProFeature.values) {
+      expect(pc.pro.allows(f), isTrue);
+    }
+    tester.view.physicalSize = const Size(1280, 6000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final screen in <Widget>[const SettingsScreen(), const SyncScreen(), const HostEditor()]) {
+      await tester.pumpWidget(MaterialApp(navigatorKey: navKey, home: screen));
+      await tester.pump();
+      expect(find.byType(ProBadge), findsNothing);
+      expect(find.textContaining(RegExp(r'\bPro\b')), findsNothing, reason: '$screen');
+    }
+    await tester.pumpWidget(const SizedBox());
   });
 
   test('a PC that starts first gets Pro from the phone that joins it', () async {

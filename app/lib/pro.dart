@@ -13,8 +13,9 @@ import 'package:sshsync_core/sshsync_core.dart';
 /// Sideloaded builds have no store, so [ProGate] unlocks everything there
 /// and nothing here talks to Play.
 ///
-/// The Windows app has no store either: Pro bought on Android covers it, and
-/// it reads that from the vault the devices share ([fromPhone], [SharedPro]).
+/// The Windows app has no store either, and everything in it is free for now.
+/// If that is separated later, Pro bought on Android covers it, and it reads
+/// that from the vault the devices share ([fromPhone], [SharedPro]).
 ///
 /// Purchases are checked on the device: Play's billing service is the
 /// source of truth and the app asks it on every start and after every
@@ -33,8 +34,9 @@ class ProService extends ChangeNotifier {
   static bool get sells => _store == 'play' && _enforce && !kIsWeb && Platform.isAndroid;
 
   /// Whether this build gets Pro from an Android device in the same vault:
-  /// the Windows app, once Pro is on sale (the same PRO_ENFORCE switch; until
-  /// then nobody could buy it, so everything is unlocked).
+  /// the Windows app, if the owner has its Pro features separated. Off for
+  /// now, so everything is unlocked there (WINDOWS_PRO_ENFORCE in ci.yml,
+  /// apart from the Play build's switch; store/billing.md).
   final bool fromPhone = fromPhoneForTests ?? (_enforce && !kIsWeb && Platform.isWindows);
 
   /// Whether this build asks Play and so can tell the vault's other devices.

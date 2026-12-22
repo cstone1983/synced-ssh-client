@@ -104,11 +104,13 @@ artifact.
 
 ## Free and Pro on Windows
 
-The repository variable `PRO_ENFORCE` (Settings > Secrets and variables >
-Actions > Variables) set to `true` makes the Windows build basic until a
-phone in the same vault has Pro (`store/billing.md`). Leave it unset until
-Pro is on sale in the Android app. A tag built before the change keeps
-whatever it was built with; tag again after changing it.
+Everything in the Windows app is free for now, and stays so when Pro goes on
+sale on Android. To separate the Pro features later (the list is in
+`store/billing.md`), once the owner decides to: set the repository variable
+`WINDOWS_PRO_ENFORCE` (Settings > Secrets and variables > Actions >
+Variables) to `true`. The Windows build is then basic until a phone in the
+same vault has Pro. Never before Pro can be bought on Android. A tag built
+before the change keeps whatever it was built with; tag again after it.
 
 ## Windows updates
 

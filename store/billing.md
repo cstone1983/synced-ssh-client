@@ -6,8 +6,8 @@ Free, with no limits: hosts, the terminal, key generation and import, port
 forwards, jump hosts, encrypted local backup.
 
 Pro: sync between devices (any backend: your own server now, Google Drive
-next), and the Pro extras as they ship. The same purchase covers the Windows
-app, whose free version is more basic; see "Windows" below.
+next), and the Pro extras as they ship. On Windows everything is free for now;
+see "Windows" below.
 
 Only the Play build sells Pro (`--dart-define=STORE=play`, set in
 `play-release.yml`). Sideloaded builds (Stone Apps) have no store, so
@@ -51,9 +51,21 @@ Offline: a confirmed subscription keeps working for 14 days without
 reaching Play; lifetime never lapses. When a subscription ends, sync pauses
 on that device and nothing is deleted; it resumes when Pro is back.
 
-## Windows: one Pro for both (built)
+## Windows: everything free for now, one Pro for both later
 
-Decided December 21, 2026: Pro is bought in the Android app and covers the
+Decided December 21, 2026: every feature of the Windows app is free for now.
+These are set aside to separate into Pro later:
+
+- sync
+- port forwards
+- split view
+- extra terminal themes
+
+That happens only when the owner says so, not by itself when Pro goes on sale
+on Android. The rest of this section describes the separation, which is built
+and switched off.
+
+When it is on, Pro is bought in the Android app and covers the
 Windows app too. No licence keys, no second store, no account system. Someone
 without an Android phone can't buy it.
 
@@ -76,7 +88,8 @@ Nothing is deleted. If the phone hasn't confirmed the subscription for 30
 days (`SharedPro.grace`), the PC pauses too, and says to open the app on the
 phone. The phone renews the date at most once a day.
 
-**What Pro unlocks** (`ProFeature.android`, `ProFeature.windows`):
+**What Pro unlocks once both switches are on** (`ProFeature.android`,
+`ProFeature.windows`):
 
 | | Android free | Windows free |
 |---|---|---|
@@ -90,10 +103,11 @@ phone. The phone renews the date at most once a day.
 | Extra terminal themes | yes | Pro |
 | Sync | Pro | Pro |
 
-**The switch.** Both builds unlock everything until `PRO_ENFORCE` is true:
-in `play-release.yml` for Android, and as the repository variable
-`PRO_ENFORCE` for Windows (`ci.yml`). Turn on Windows with or after Android,
-never before, because a gated PC can't be unlocked until someone can buy Pro.
+**The switches.** Each build unlocks everything until its own switch is on:
+`PRO_ENFORCE` in `play-release.yml` for Android, and the repository variable
+`WINDOWS_PRO_ENFORCE` for Windows (`ci.yml`). Turning on Android leaves
+Windows free. Windows goes on only when the owner decides, and never before
+Android, because a gated PC can't be unlocked until someone can buy Pro.
 The sideload build (SSH Sync Dev) has no store and never tells the vault it
 has Pro, so it can't unlock a PC; the Play build with a promo code can.
 
