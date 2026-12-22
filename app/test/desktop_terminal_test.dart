@@ -102,12 +102,12 @@ void main() {
 
   testWidgets('A dead key waits for its letter', (tester) async {
     await show(tester);
-    // US-International: ' then e. Windows announces the dead key first.
+    // US-International: ` then e. Windows announces the dead key first.
     Native.deadKeyPressed();
-    await press(tester, LogicalKeyboardKey.quoteSingle, character: "'");
-    await press(tester, LogicalKeyboardKey.keyE, character: 'é');
-    await press(tester, LogicalKeyboardKey.quoteSingle, character: "'");
-    expect(sent, ['é', "'"]);
+    await press(tester, LogicalKeyboardKey.backslash, character: '`');
+    await press(tester, LogicalKeyboardKey.keyE, character: 'è');
+    await press(tester, LogicalKeyboardKey.backslash, character: '`');
+    expect(sent, ['è', '`']);
   });
 
   testWidgets('Alt+F4 is left to Windows', (tester) async {

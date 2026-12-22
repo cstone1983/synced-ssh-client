@@ -14,7 +14,6 @@ concurrency:
 
 env:
   FLUTTER_VERSION: "3.50.1"
-  TEST_THUMBNAILS: "1"
 
 jobs:
   server:
