@@ -53,6 +53,10 @@ class ConnectSpec {
   final bool legacyAlgorithms;
   final ConnectSpec? jump;
 
+  /// Set on a jump host that can't be used, such as one that was deleted.
+  /// Connecting fails with this text instead of quietly going direct.
+  final String? problem;
+
   const ConnectSpec({
     required this.label,
     required this.host,
@@ -64,18 +68,47 @@ class ConnectSpec {
     this.keepaliveSeconds = 30,
     this.legacyAlgorithms = false,
     this.jump,
+    this.problem,
   });
 
+  const ConnectSpec._unusable(this.problem)
+      : label = '',
+        host = '',
+        port = 22,
+        username = '',
+        authOrder = AuthOrder.keyThenPassword,
+        password = null,
+        privateKeyPem = null,
+        keepaliveSeconds = 0,
+        legacyAlgorithms = false,
+        jump = null;
+
   /// Builds a spec from a saved host, following its credential and jump
-  /// host. The vault must be unlocked for secrets to be present.
+  /// host, and that one's jump host in turn. The vault must be unlocked for
+  /// secrets to be present. [behind] is for the hosts that lead here.
   static ConnectSpec fromHost(Store store, Rec host,
-      {int defaultKeepalive = 30, int depth = 0}) {
+      {int defaultKeepalive = 30, Set<String> behind = const {}}) {
     final cred = store.get(host.get<String>('credential_id'));
-    final jumpRec =
-        depth < 1 ? store.get(host.get<String>('jump_host_id')) : null;
+    final name = host.str('nickname', host.str('hostname'));
+    final jumpId = host.get<String>('jump_host_id') ?? '';
+    final path = {...behind, host.id};
+    ConnectSpec? jump;
+    if (jumpId.isNotEmpty) {
+      final rec = store.get(jumpId);
+      if (rec == null) {
+        jump = ConnectSpec._unusable('The jump host for $name no longer '
+            'exists. Edit $name and pick another, or choose Direct.');
+      } else if (path.contains(jumpId)) {
+        jump = ConnectSpec._unusable('The jump hosts for $name lead back to '
+            'each other. Edit them so that one connects directly.');
+      } else {
+        jump = fromHost(store, rec,
+            defaultKeepalive: defaultKeepalive, behind: path);
+      }
+    }
     final ka = host.integer('keepalive');
     return ConnectSpec(
-      label: host.str('nickname', host.str('hostname')),
+      label: name,
       host: host.str('hostname'),
       port: host.integer('port', 22),
       username: cred?.str('username') ?? '',
@@ -84,10 +117,7 @@ class ConnectSpec {
       privateKeyPem: cred?.get<String>('private_key'),
       keepaliveSeconds: ka > 0 ? ka : defaultKeepalive,
       legacyAlgorithms: host.flag('legacy_algorithms'),
-      jump: jumpRec == null
-          ? null
-          : fromHost(store, jumpRec,
-              defaultKeepalive: defaultKeepalive, depth: depth + 1),
+      jump: jump,
     );
   }
 }
@@ -208,7 +238,10 @@ enum SshFailureKind { unreachable, hostKey, auth, cancelled, disconnected, other
 class SshFailure implements Exception {
   final SshFailureKind kind;
   final String message;
-  SshFailure(this.kind, this.message);
+
+  /// Whether asking for the password again could help.
+  final bool passwordRefused;
+  SshFailure(this.kind, this.message, {this.passwordRefused = false});
   @override
   String toString() => message;
 }
@@ -257,23 +290,85 @@ SSHAlgorithms _algorithms(bool legacy,
   );
 }
 
+/// Calls off a connection attempt that is still under way, such as when its
+/// tab is closed.
+class ConnectAbort {
+  final _closers = <void Function()>[];
+  bool _aborted = false;
+  bool get aborted => _aborted;
+
+  void abort() {
+    if (_aborted) return;
+    _aborted = true;
+    for (final close in _closers) {
+      close();
+    }
+    _closers.clear();
+  }
+
+  /// Connected: from here on the connection is closed the usual way.
+  void _settle() => _closers.clear();
+
+  void _onAbort(void Function() close) =>
+      _aborted ? close() : _closers.add(close);
+
+  void _check() {
+    if (_aborted) throw SshFailure(SshFailureKind.cancelled, 'Cancelled.');
+  }
+}
+
+/// How long a server may stay silent before the attempt is given up. Time
+/// spent waiting for the person's own answers doesn't count.
+class ConnectLimits {
+  /// Up to the host key.
+  final Duration handshake;
+
+  /// From the host key on, and again after each answer. Long, because some
+  /// servers wait here for a push notification to be approved.
+  final Duration signIn;
+  const ConnectLimits(
+      {this.handshake = const Duration(seconds: 30),
+      this.signIn = const Duration(minutes: 2)});
+}
+
+/// What a hidden question from the server is after.
+enum _Asks { password, other, unclear }
+
+_Asks _whatIsAsked(String prompt) {
+  // "Password for me@code-server:" is about a password, not a code.
+  final t = prompt
+      .toLowerCase()
+      .replaceAll(RegExp(r'\S+@\S+'), ' ')
+      .replaceAll(RegExp(r'\bfor\b.*'), ' ');
+  if (RegExp(r'code|\botp\b|one[- ]?time|token|verif|factor|\b2fa\b|\bmfa\b|'
+          r'\bduo\b|\bpin\b|challenge|response|yubi|'
+          r'\bnew\b|\bcurrent\b|\bold\b|retype|again')
+      .hasMatch(t)) {
+    return _Asks.other;
+  }
+  return t.contains('password') ? _Asks.password : _Asks.unclear;
+}
+
 /// Opens an authenticated connection, through the jump host if one is set.
 /// Host keys are verified on every hop. Throws [SshFailure].
 Future<SshConnection> sshConnect(
-    ConnectSpec spec, KnownHosts known, SshPrompts prompts) async {
+    ConnectSpec spec, KnownHosts known, SshPrompts prompts,
+    {ConnectAbort? abort, ConnectLimits limits = const ConnectLimits()}) async {
+  final problem = spec.problem;
+  if (problem != null) throw SshFailure(SshFailureKind.other, problem);
+  final stop = abort ?? ConnectAbort();
   // The SSH library offers a password once per connection. If it is refused
   // and passwords are allowed, ask for another and connect again.
   String? override;
   for (var attempt = 0;; attempt++) {
     try {
-      return await _connectOnce(spec, known, prompts, override, attempt > 0);
+      return await _connectOnce(
+          spec, known, prompts, override, attempt > 0, stop, limits);
     } on SshFailure catch (e) {
-      final canAsk = e.kind == SshFailureKind.auth &&
-          spec.authOrder != AuthOrder.keyOnly &&
-          spec.username.isNotEmpty &&
-          attempt < 2;
-      if (!canAsk) rethrow;
+      stop._check();
+      if (!e.passwordRefused || attempt >= 2) rethrow;
       override = await prompts.password(spec.label, retry: true);
+      stop._check();
       if (override == null) {
         throw SshFailure(SshFailureKind.cancelled, 'Cancelled.');
       }
@@ -281,28 +376,48 @@ Future<SshConnection> sshConnect(
   }
 }
 
-Future<SshConnection> _connectOnce(ConnectSpec spec, KnownHosts known,
-    SshPrompts prompts, String? passwordOverride, bool isRetry) async {
+Future<SshConnection> _connectOnce(
+    ConnectSpec spec,
+    KnownHosts known,
+    SshPrompts prompts,
+    String? passwordOverride,
+    bool isRetry,
+    ConnectAbort abort,
+    ConnectLimits limits) async {
+  final jump = spec.jump;
   SshConnection? via;
+  SSHSocket? socket;
   try {
-    final SSHSocket socket;
-    if (spec.jump != null) {
-      via = await sshConnect(spec.jump!, known, prompts);
+    if (jump != null) {
       try {
-        socket = await via.client.forwardLocal(spec.host, spec.port);
+        via = await sshConnect(jump, known, prompts,
+            abort: abort, limits: limits);
+      } on SshFailure catch (e) {
+        // Said to be about the jump host, and never answered with the
+        // password of the host behind it.
+        if (jump.problem != null || e.kind == SshFailureKind.cancelled) rethrow;
+        throw SshFailure(e.kind, 'Jump host ${jump.label}: ${e.message}');
+      }
+      try {
+        socket = await via.client
+            .forwardLocal(spec.host, spec.port)
+            .timeout(limits.handshake);
       } catch (_) {
+        abort._check();
         throw SshFailure(SshFailureKind.unreachable,
-            '${spec.jump!.label} could not reach ${spec.host}:${spec.port}.');
+            '${jump.label} could not reach ${spec.host}:${spec.port}.');
       }
     } else {
       try {
         socket = await SSHSocket.connect(spec.host, spec.port,
             timeout: const Duration(seconds: 15));
       } catch (e) {
+        abort._check();
         throw SshFailure(SshFailureKind.unreachable,
             'Could not reach ${spec.host}:${spec.port}.');
       }
     }
+    abort._check();
 
     if (spec.username.isEmpty) {
       throw SshFailure(SshFailureKind.auth, 'No username set for ${spec.label}.');
@@ -325,20 +440,49 @@ Future<SshConnection> _connectOnce(ConnectSpec spec, KnownHosts known,
 
     String? hostKeyProblem;
     var cancelled = false;
-    var storedPasswordUsed = false;
+    String? typedPassword;
     var passwordAsked = false;
+    var methodTried = false;
+    var questionAnswered = false;
+    var otherAsked = false;
 
-    Future<String?> nextPassword() async {
-      final stored = passwordOverride ?? spec.password;
-      if (!storedPasswordUsed && (stored?.isNotEmpty ?? false)) {
-        storedPasswordUsed = true;
-        return stored;
+    // Ends the attempt when the server stays silent for too long or the
+    // attempt is called off.
+    final stopped = Completer<void>();
+    Timer? silence;
+    void expectWithin(Duration limit) {
+      silence?.cancel();
+      silence = Timer(limit, () {
+        if (!stopped.isCompleted) {
+          stopped.completeError(SshFailure(SshFailureKind.unreachable,
+              '${spec.host}:${spec.port} accepted the connection but then stopped answering.'));
+        }
+      });
+    }
+
+    /// Runs a question to the person with the clock stopped.
+    Future<T> ask<T>(Future<T> Function() question) async {
+      silence?.cancel();
+      try {
+        return await question();
+      } finally {
+        if (!stopped.isCompleted) expectWithin(limits.signIn);
       }
-      if (storedPasswordUsed || passwordAsked) return null;
-      final p = await prompts.password(spec.label, retry: isRetry);
-      passwordAsked = true;
-      if (p == null) cancelled = true;
-      return p;
+    }
+
+    // Each way of sending it gets the password once. The library tries the
+    // plain one first even where the server only takes answers to questions,
+    // so a password used there still has to be good for the question.
+    Future<String?> password() async {
+      final stored = passwordOverride ?? spec.password;
+      if (stored?.isNotEmpty ?? false) return stored;
+      if (!passwordAsked) {
+        passwordAsked = true;
+        typedPassword =
+            await ask(() => prompts.password(spec.label, retry: isRetry));
+        if (typedPassword == null) cancelled = true;
+      }
+      return typedPassword;
     }
 
     final client = SSHClient(
@@ -353,6 +497,7 @@ Future<SshConnection> _connectOnce(ConnectSpec spec, KnownHosts known,
       onVerifyHostKey: (type, fingerprintBytes) async {
         var fp = utf8.decode(fingerprintBytes, allowMalformed: true);
         if (!fp.startsWith('SHA256:')) fp = 'SHA256:$fp';
+        if (!stopped.isCompleted) expectWithin(limits.signIn);
         final trusted = known.trustedKeys(spec.host, spec.port);
         if (trusted.any((r) => r.str('fingerprint') == fp)) return true;
         // Any trusted key at all means this is a change. Show the trusted
@@ -363,13 +508,13 @@ Future<SshConnection> _connectOnce(ConnectSpec spec, KnownHosts known,
             : trusted.firstWhere(
                 (r) => KnownHosts.keyFamily(r.str('key_type')) == family,
                 orElse: () => trusted.first);
-        final ok = await prompts.confirmHostKey(HostKeyQuestion(
+        final ok = await ask(() => prompts.confirmHostKey(HostKeyQuestion(
             spec.host,
             spec.port,
             type,
             fp,
             previous?.str('fingerprint'),
-            previous?.get<String>('key_type')));
+            previous?.get<String>('key_type'))));
         if (ok) {
           known.trust(spec.host, spec.port, type, fp);
         } else {
@@ -379,36 +524,66 @@ Future<SshConnection> _connectOnce(ConnectSpec spec, KnownHosts known,
         }
         return ok;
       },
-      onPasswordRequest: wantsPassword ? nextPassword : null,
-      onUserInfoRequest: wantsPassword
-          ? (req) async {
-              if (req.prompts.isEmpty) return <String>[];
-              // A single hidden prompt is almost always "Password:".
-              if (req.prompts.length == 1 && !req.prompts.first.echo) {
-                final p = await nextPassword();
-                return p == null ? null : [p];
-              }
-              final answers = await prompts.keyboardInteractive(
-                  spec.label, req.instruction, [
-                for (final p in req.prompts) InteractivePrompt(p.promptText, p.echo)
-              ]);
-              if (answers == null) cancelled = true;
-              return answers;
-            }
-          : null,
+      onPasswordRequest: !wantsPassword
+          ? null
+          : () async {
+              if (methodTried) return null;
+              methodTried = true;
+              return password();
+            },
+      onUserInfoRequest: (req) async {
+        if (req.prompts.isEmpty) return <String>[];
+        // A single hidden question is often just "Password:", which the saved
+        // password answers. Anything else, like a one-time code, is shown in
+        // the server's own words and doesn't get the password.
+        if (req.prompts.length == 1 && !req.prompts.first.echo) {
+          final asks = _whatIsAsked(req.prompts.first.promptText);
+          final first = !questionAnswered && !otherAsked;
+          if (asks == _Asks.password || (asks == _Asks.unclear && first)) {
+            if (!wantsPassword || questionAnswered) return null;
+            questionAnswered = true;
+            final p = await password();
+            return p == null ? null : [p];
+          }
+        }
+        otherAsked = true;
+        final answers = await ask(() => prompts.keyboardInteractive(
+                spec.label, req.instruction, [
+              for (final p in req.prompts) InteractivePrompt(p.promptText, p.echo)
+            ]));
+        if (answers == null) cancelled = true;
+        return answers;
+      },
     );
+    abort._onAbort(() {
+      client.close();
+      if (!stopped.isCompleted) {
+        stopped.completeError(
+            SshFailure(SshFailureKind.cancelled, 'Cancelled.'));
+      }
+    });
 
     try {
-      await client.authenticated;
+      expectWithin(limits.handshake);
+      await Future.any([client.authenticated, stopped.future]);
     } catch (e) {
       client.close();
+      abort._check();
+      if (e is SshFailure) rethrow;
       if (hostKeyProblem != null) {
         throw SshFailure(SshFailureKind.hostKey, hostKeyProblem!);
       }
       if (cancelled) throw SshFailure(SshFailureKind.cancelled, 'Cancelled.');
       if (e is SSHAuthFailError || e is SSHAuthAbortError) {
-        throw SshFailure(SshFailureKind.auth,
-            'Authentication failed for ${spec.username}@${spec.host}.');
+        final who = '${spec.username}@${spec.host}';
+        if (otherAsked) {
+          // Could be either: many servers ask for the code even after a
+          // wrong password.
+          throw SshFailure(SshFailureKind.auth,
+              'Authentication failed for $who. Check the ${wantsPassword ? 'password and the code' : 'code'}.');
+        }
+        throw SshFailure(SshFailureKind.auth, 'Authentication failed for $who.',
+            passwordRefused: wantsPassword);
       }
       if (e is SSHDisconnectError) {
         throw SshFailure(SshFailureKind.disconnected,
@@ -416,9 +591,13 @@ Future<SshConnection> _connectOnce(ConnectSpec spec, KnownHosts known,
       }
       throw SshFailure(SshFailureKind.other,
           'Connection to ${spec.host} failed (${e.runtimeType}).');
+    } finally {
+      silence?.cancel();
+      if (!stopped.isCompleted) stopped.complete();
     }
     return SshConnection(client, via);
   } catch (_) {
+    socket?.destroy();
     via?.close();
     rethrow;
   }
@@ -435,10 +614,14 @@ Future<void> installPublicKey(SSHClient client, String publicLine) async {
   if (!_safeKeyLine.hasMatch(line) || !line.contains(' ')) {
     throw SshFailure(SshFailureKind.other, 'Public key has unexpected characters.');
   }
+  // A file whose last line has no line break gets one first. Without it the
+  // new key would be glued to the last one, and neither would work.
+  const file = '~/.ssh/authorized_keys';
   final cmd = "umask 077; mkdir -p ~/.ssh && chmod 700 ~/.ssh && "
-      "touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && "
-      "{ grep -qxF '$line' ~/.ssh/authorized_keys || "
-      "printf '%s\\n' '$line' >> ~/.ssh/authorized_keys; }";
+      "touch $file && chmod 600 $file && "
+      "{ grep -qxF '$line' $file || { "
+      "{ test -z \"\$(tail -c 1 $file)\" || echo >> $file; } && "
+      "printf '%s\\n' '$line' >> $file; }; }";
   final s = await client.execute(cmd);
   await s.stdout.drain<void>();
   await s.done;
@@ -585,6 +768,10 @@ class TerminalSession {
   int _cols = 80, _rows = 24;
   bool _closedByUser = false;
 
+  /// The attempt under way or behind the current connection. A newer one
+  /// calls it off, so there is never a second connection in one tab.
+  ConnectAbort? _attempt;
+
   TerminalSession._(this._mgr, this.id, this.title, this.hostId, this.spec,
       this.forwardSpecs, this.startupCommand, this.encoding, this.autoReconnect);
 
@@ -622,22 +809,30 @@ class TerminalSession {
   }
 
   Future<void> _connect() async {
+    if (_conn != null) return;
     _retry?.cancel();
     reconnectIn = null;
     _closedByUser = false;
+    _attempt?.abort();
+    final attempt = _attempt = ConnectAbort();
+    bool current() => identical(attempt, _attempt) && !attempt.aborted;
     state = SessionState.connecting;
     error = null;
     errorKind = null;
     _mgr._changed();
     try {
-      final conn = await sshConnect(spec, _mgr.knownHosts, _mgr.prompts);
-      if (_closedByUser) {
+      final conn = await sshConnect(spec, _mgr.knownHosts, _mgr.prompts,
+          abort: attempt, limits: _mgr.limits);
+      if (!current()) {
         conn.close();
         return;
       }
+      attempt._settle();
       _conn = conn;
       final shell = await conn.client
-          .shell(pty: SSHPtyConfig(width: _cols, height: _rows));
+          .shell(pty: SSHPtyConfig(width: _cols, height: _rows))
+          .timeout(_mgr.limits.handshake);
+      if (!current()) return;
       _shell = shell;
       final codec = encoding == 'latin1' ? latin1 : const Utf8Codec(allowMalformed: true);
       _decoder = codec.decoder.startChunkedConversion(_StringSink(_emit));
@@ -665,9 +860,14 @@ class TerminalSession {
         _ended(conn, exited ? 'Session ended.' : null, null, exited: exited);
       }));
     } on SshFailure catch (e) {
-      _ended(null, e.message, e.kind);
+      if (current()) _ended(null, e.message, e.kind);
+    } on TimeoutException {
+      if (current()) {
+        _ended(null, 'The server accepted the sign-in but opened no terminal.',
+            SshFailureKind.disconnected);
+      }
     } catch (e) {
-      _ended(null, 'Connection failed (${e.runtimeType}).', SshFailureKind.other);
+      if (current()) _ended(null, 'Connection failed (${e.runtimeType}).', SshFailureKind.other);
     }
   }
 
@@ -721,6 +921,8 @@ class TerminalSession {
     _closedByUser = true;
     _retry?.cancel();
     reconnectIn = null;
+    _attempt?.abort();
+    _attempt = null;
     final c = _conn;
     if (c != null) {
       _ended(c, null, null);
@@ -750,12 +952,15 @@ class _StringSink implements Sink<String> {
 class SessionManager {
   final Store store;
   final KnownHosts knownHosts;
+  final ConnectLimits limits;
   SshPrompts prompts;
   final sessions = <TerminalSession>[];
   final _changes = StreamController<void>.broadcast();
   int _next = 1;
 
-  SessionManager(this.store, this.prompts) : knownHosts = KnownHosts(store);
+  SessionManager(this.store, this.prompts,
+      {this.limits = const ConnectLimits()})
+      : knownHosts = KnownHosts(store);
 
   Stream<void> get changes => _changes.stream;
   void _changed() {
