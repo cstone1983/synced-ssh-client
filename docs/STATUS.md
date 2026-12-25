@@ -24,6 +24,10 @@ checks go out as usual.
   address on another network shows a different host key; the app then goes
   through the VPN before it asks about that key. A host can also be set to
   always or never use it (host editor, "Home VPN").
+- The switch is in Settings and as a button in the header of the hosts page,
+  which also says in words how it stands: off, on, connecting, connected,
+  paused or failed. It asks before turning off when open sessions go through
+  the VPN.
 - Setups are a new kind of vault record, `vpn`. The vault's format and
   encryption are unchanged. The private and preshared keys are sealed once
   more inside the record, because an app version that doesn't know the kind

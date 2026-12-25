@@ -11,6 +11,7 @@ import 'sync.dart';
 import 'terminal.dart';
 import 'update.dart';
 import 'vault.dart';
+import 'vpn.dart';
 
 /// Adaptive frame: bottom navigation on phones, sidebar + tabs on wide
 /// windows.
@@ -125,6 +126,8 @@ class _AppShellState extends State<AppShell> {
     return Scaffold(
       appBar: i == 0
           ? AppBar(title: const Text('Hosts'), actions: [
+              const VpnButton(),
+              const SizedBox(width: 4),
               IconButton(tooltip: 'Lock now', icon: const Icon(Icons.lock_outline), onPressed: app.lock),
               IconButton(
                   tooltip: 'Settings',
@@ -193,6 +196,13 @@ class _AppShellState extends State<AppShell> {
           SizedBox(
             width: 340,
             child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 12, 0),
+                child: Row(children: [
+                  Expanded(child: Text('Hosts', style: Theme.of(context).textTheme.titleMedium)),
+                  const VpnButton(),
+                ]),
+              ),
               Expanded(child: HostsPane(quickFocus: quickFocus, onConnected: _showSessions)),
               Padding(
                 padding: const EdgeInsets.all(12),

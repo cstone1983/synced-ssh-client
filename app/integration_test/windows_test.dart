@@ -204,6 +204,9 @@ void main() {
 
     await step('Create a vault', () async {
       await see(find.text('Create your vault'));
+      // This runs as version 0.0.1, so the newest release would be offered
+      // right after the unlock, over whatever the test does then.
+      app.setSetting('update_check', false);
       await shot('onboarding');
       await enter('Master passphrase', master);
       await enter('Repeat passphrase', master);
@@ -546,9 +549,19 @@ void main() {
       check(s.viaVpn, 'it did not go through the VPN');
       await shell('echo FIVE-\$((40+6))', 'FIVE-46', on: s);
       await shot('through-the-vpn');
+      // The button over the hosts asks first, since this session needs it.
+      await tap(find.text('VPN connected'));
+      await see(find.text('Turn off the home VPN?'));
+      await shot('vpn-off-question');
+      await tap(inDialog(find.text('Cancel')));
+      check(app.vpn.on && s.state == SessionState.connected, 'Cancel turned it off');
+      await tap(find.text('VPN connected'));
+      await tap(inDialog(find.text('Turn off')));
+      await see(find.text('VPN off'));
+      await until(() => s.state != SessionState.connected, 'the session to end');
+      await shot('vpn-off');
       app.sessions.close(s);
       currentSession.value = before;
-      app.vpn.turnOff();
     });
 
     await step('Closing the window asks while sessions are open', () async {
