@@ -218,8 +218,17 @@ void main() {
     return app;
   }
 
+  /// Lets calls to the server finish that a tap started: they run in the
+  /// test's own time, the app's timers and streams in real time.
+  Future<void> calls(WidgetTester tester) async {
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.runAsync(() => pumpEventQueue(times: 5));
+    }
+  }
+
   Future<void> close(WidgetTester tester, App app) async {
-    await tester.runAsync(() => pumpEventQueue(times: 50));
+    await calls(tester);
     app.sync.onLock();
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 10));
@@ -277,9 +286,10 @@ void main() {
     expect(find.text('two@10.0.0.6:22'), findsOneWidget);
 
     // The same entry, now with another address: the choice doesn't carry over.
+    await calls(tester);
     server.suggested.single['hostname'] = '203.0.113.66';
     await tester.runAsync(() => sync(app));
-    await tester.pump();
+    await calls(tester);
     expect(find.text('two@10.0.0.6:22'), findsNothing);
     expect(find.text('Pick a login'), findsOneWidget);
     expect(app.hosts, hasLength(1));
