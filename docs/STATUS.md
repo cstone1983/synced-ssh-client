@@ -2,6 +2,48 @@
 
 Last updated 2026-12-25.
 
+## Home VPN (December 2026)
+
+WireGuard inside the app, on Android and Windows, for the app's own
+connections only: SSH sessions, their forwards, key installs and sync with
+your own server. The rest of the device never goes through it, and the
+system's VPN is not used or replaced. Google Drive sync, purchases and update
+checks go out as usual.
+
+- `packages/homevpn/`: wireguard-go and gVisor's network stack (MIT, Apache
+  2.0) as a native library, built from source by `hook/build.dart` during the
+  Flutter build. It needs Go; where Go is missing or too old, the hook fetches
+  one pinned version and checks its SHA-256. No administrator rights, driver,
+  Android VPN permission or notification. Adds about 3 MB to a download.
+- The library listens on 127.0.0.1 for the app, which has to show a random
+  token first, so other programs on the device can't use the tunnel.
+- `packages/core/lib/src/vpn/`: setups in the vault, and `HomeVpn`, which
+  decides per connection. A host goes through the VPN when its address or
+  name belongs to the setup's networks and this device is not in one of them.
+  In one of them, it is tried directly first. A stranger's machine at the same
+  address on another network shows a different host key; the app then goes
+  through the VPN before it asks about that key. A host can also be set to
+  always or never use it (host editor, "Home VPN").
+- Setups are a new kind of vault record, `vpn`. The vault's format and
+  encryption are unchanged. The private and preshared keys are sealed once
+  more inside the record, because an app version that doesn't know the kind
+  keeps the fields it can't read as plain text in its local database.
+  Backups hold them sealed under the backup's own key.
+- A key made here shows only its public half, for the router. A
+  configuration made by the router can come from a file, a QR code or the
+  clipboard.
+- One setup per device is best. Two devices can share one, but WireGuard lets
+  only the last one speak: the other stops within about 15 seconds, says which
+  device took over, and stays off until someone turns it on or opens a host.
+  Sync never takes a shared setup by itself.
+- Free for everyone for now.
+
+Checked in CI: the native library on Linux and Windows against a stand-in home
+network, and against the Linux kernel's own WireGuard; the app's screens; the
+whole path on an Android emulator and a Windows runner. Not checked: a real
+router, a phone moving between Wi-Fi and mobile data, and whether Windows
+Firewall asks about the app (`docs/MANUAL_TESTS.md`, "Home VPN").
+
 ## Suggested hosts (December 2026)
 
 A host can be put on a waiting list on the sync server (`sshsync

@@ -626,7 +626,12 @@ class _StatusBanner extends StatelessWidget {
           ),
           if (!connecting) ...[
             if (s.reconnectIn != null) TextButton(onPressed: s.cancelReconnect, child: const Text('Stop')),
-            FilledButton.tonal(onPressed: s.connect, child: const Text('Reconnect')),
+            FilledButton.tonal(
+                onPressed: () {
+                  App.i.vpn.userAsked();
+                  s.connect();
+                },
+                child: const Text('Reconnect')),
           ],
         ]),
       ),
@@ -1039,6 +1044,11 @@ class _Tab extends StatelessWidget {
             Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
             const SizedBox(width: 8),
             Flexible(child: Text(s.title, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: selected ? FontWeight.w600 : FontWeight.w400))),
+            if (s.viaVpn)
+              Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: Tooltip(message: 'Through the home VPN', child: Icon(Icons.vpn_lock, size: 14, color: scheme.primary)),
+              ),
             IconButton(
                 tooltip: 'Close ${s.title}',
                 icon: const Icon(Icons.close, size: 16),

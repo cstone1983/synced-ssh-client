@@ -14,6 +14,7 @@ import 'dialogs.dart';
 import 'onboarding.dart';
 import 'pro.dart';
 import 'update.dart';
+import 'vpn.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -239,6 +240,14 @@ class SettingsScreen extends StatelessWidget {
                         onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ProScreen())),
                       ),
                     ],
+                    section('Home VPN'),
+                    ListTile(
+                      leading: Icon(describeVpn(app.vpn).$1, color: app.vpn.connected ? scheme.primary : null),
+                      title: Text('Home VPN: ${describeVpn(app.vpn).$2}'),
+                      subtitle: Text(describeVpn(app.vpn).$3),
+                      trailing: const VpnSwitch(),
+                      onTap: () => openVpnScreen(context),
+                    ),
                     section('Sync'),
                     choice<int>('Sync every', 'sync_interval', const {30: '30 s', 60: '1 minute', 300: '5 minutes', 900: '15 minutes'},
                         subtitle: 'While the app is open and unlocked. Server address is on the Sync screen.'),

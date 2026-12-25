@@ -10,6 +10,7 @@ import 'dialogs.dart';
 import 'pro.dart';
 import 'terminal.dart';
 import 'vault.dart';
+import 'vpn.dart';
 
 String hostAddress(Rec h) {
   final user = App.i.store.get(h.get<String>('credential_id'))?.str('username') ?? '';
@@ -259,6 +260,7 @@ class _HostsPaneState extends State<HostsPane> {
     final waiting = q.isEmpty && selected == null ? app.sync.suggestions : const <SuggestedHost>[];
 
     return Column(children: [
+      const VpnPausedBanner(),
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
         child: selected != null
@@ -966,6 +968,23 @@ class _HostEditorState extends State<HostEditor> {
                 ],
                 onChanged: (v) => setState(() => f['jump_host_id'] = v),
               ),
+              if (app.store.vpns.isNotEmpty || f['vpn'] != null) ...[
+                gap,
+                DropdownButtonFormField<VpnUse>(
+                  initialValue: VpnUse.parse(f['vpn'] as String?),
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                      labelText: 'Home VPN',
+                      helperMaxLines: 3,
+                      helperText: f['jump_host_id'] == null ? null : "The jump host's own setting counts for this connection."),
+                  items: const [
+                    DropdownMenuItem(value: VpnUse.auto, child: Text('Automatic: when away from home')),
+                    DropdownMenuItem(value: VpnUse.always, child: Text('Always')),
+                    DropdownMenuItem(value: VpnUse.never, child: Text('Never')),
+                  ],
+                  onChanged: (v) => setState(() => f['vpn'] = v == null || v == VpnUse.auto ? null : v.name),
+                ),
+              ],
               gap,
               TextField(
                   controller: keepalive,

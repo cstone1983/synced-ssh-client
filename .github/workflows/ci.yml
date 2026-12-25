@@ -49,6 +49,54 @@ jobs:
         working-directory: packages/core
         run: sudo env "PATH=$PATH" dart test -t ssh
 
+  homevpn:
+    # The WireGuard library inside the app: on its own, from Dart, and
+    # against the Linux kernel's WireGuard, which is what routers run.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Go tests
+        working-directory: packages/homevpn/go
+        shell: bash
+        run: |
+          go version
+          if [ "$RUNNER_OS" = Linux ]; then gofmt -d . | tee /tmp/fmt; test ! -s /tmp/fmt; fi
+          go vet ./...
+          go test ./...
+      - name: Dart tests with the real library
+        working-directory: packages/homevpn
+        shell: bash
+        run: |
+          dart pub get
+          dart analyze
+          dart test
+      - name: Against the kernel's WireGuard
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y wireguard-tools
+          cd packages/homevpn/go && go test -c -o /tmp/homevpn.test . && sudo HOMEVPN_KERNEL=1 /tmp/homevpn.test -test.v -test.run Kernel
+      - name: Build where Go is not installed
+        if: runner.os == 'Linux'
+        working-directory: packages/homevpn
+        run: |
+          (cd go && go build -o /tmp/testhome ./testhome)
+          sudo mv "$(readlink -f "$(command -v go)")" /tmp/go-hidden; hash -r
+          for p in $(which -a go); do sudo rm -f "$p"; done
+          ! command -v go
+          rm -rf .dart_tool
+          dart pub get
+          HOMEVPN_TESTHOME=/tmp/testhome dart test
+
   server-image:
     runs-on: ubuntu-latest
     steps:

@@ -76,6 +76,21 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] Change the passphrase on A; after B syncs, B unlocks with the new one only.
 - [ ] Restored server: back up the server database, add a host on A and sync, then restore the backup (server/README.md). A's next sync says the server went back to an older copy, and B then gets A's host.
 
+## Home VPN (needs a WireGuard server at home)
+- [ ] Settings > Home VPN > "Make a key here": the screen shows only a public key. Add it to the router, fill in the router's side, Save, turn it on.
+- [ ] "Import a configuration" with a file, a QR code and the clipboard, each made by the router.
+- [ ] Phone on mobile data, open a host at home by address: it connects, and the tab shows the VPN icon. No key icon in Android's status bar.
+- [ ] The same host by its name at home, with the router as DNS server in the setup.
+- [ ] On the home Wi-Fi: it connects directly, without the VPN icon.
+- [ ] Another app on mobile data (a browser) can't open an address at home.
+- [ ] Session open through the VPN, switch from mobile data to another Wi-Fi and back: the session goes on, or reconnects by itself.
+- [ ] Sync on mobile data with your own server at home: "Sync now" works.
+- [ ] One setup on two devices: turn it on on the second; the first says so within about 15 seconds and stays off until you turn it on.
+- [ ] Setups of their own on two devices: both connected at the same time.
+- [ ] Another VPN app switched on (Android): both keep working.
+- [ ] Windows: note whether Windows Firewall asks about SSH Sync the first time. It has to work after "Cancel" too.
+- [ ] Remove the device on the router: the next connection says the home network didn't answer.
+
 ## Google Drive sync (after the Google Cloud setup in store/CHECKLIST.md)
 - [ ] Phone A: Sync > Use Google Drive > pick an account. It connects; Sync shows "Google Drive" and Up to date.
 - [ ] drive.google.com > Settings > Manage apps: SSH Sync is listed with hidden app data. Your own files are not touched.

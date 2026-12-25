@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:pointycastle/digests/sha256.dart';
 
+import '../vpn/home_vpn.dart';
 import 'suggestions.dart';
 
 class ApiException implements Exception {
@@ -233,19 +234,48 @@ class HttpSyncApi implements SyncApi {
   static HttpClient _httpClient() =>
       HttpClient()..idleTimeout = const Duration(seconds: 3);
 
+  /// A client that opens its connections with [dial], such as through the
+  /// home VPN. [pin] as for [pinnedClient].
+  static http.Client clientThrough(
+      Future<Socket> Function(String host, int port) dial,
+      {String? pin}) {
+    final trust = pin == null || pin.isEmpty ? null : _pinned(pin);
+    Future<Socket> open(Uri uri) async {
+      final s = await dial(uri.host, uri.port);
+      if (uri.scheme != 'https') return s;
+      try {
+        // Checked against the name in the address, as always.
+        return await SecureSocket.secure(s,
+            host: uri.host, onBadCertificate: trust);
+      } catch (_) {
+        s.destroy();
+        rethrow;
+      }
+    }
+
+    final inner = _httpClient()
+      ..connectionFactory = (uri, _, _) async =>
+          ConnectionTask.fromSocket(open(uri), () {});
+    return IOClient(inner);
+  }
+
   /// An HTTP client that additionally trusts one certificate, identified by
   /// its SHA-256 fingerprint (hex), for self-signed homelab servers.
   static http.Client pinnedClient(String sha256Hex) {
+    final trust = _pinned(sha256Hex);
+    return IOClient(
+        _httpClient()..badCertificateCallback = (cert, _, _) => trust(cert));
+  }
+
+  static bool Function(X509Certificate cert) _pinned(String sha256Hex) {
     final want = sha256Hex.toLowerCase().replaceAll(RegExp('[^0-9a-f]'), '');
-    final inner = _httpClient()
-      ..badCertificateCallback = (cert, host, port) {
-        final got = SHA256Digest()
-            .process(Uint8List.fromList(cert.der))
-            .map((b) => b.toRadixString(16).padLeft(2, '0'))
-            .join();
-        return got == want;
-      };
-    return IOClient(inner);
+    return (cert) {
+      final got = SHA256Digest()
+          .process(Uint8List.fromList(cert.der))
+          .map((b) => b.toRadixString(16).padLeft(2, '0'))
+          .join();
+      return got == want;
+    };
   }
 
   static Future<EnrollResult> enroll(String baseUrl, String code,
@@ -308,6 +338,7 @@ class HttpSyncApi implements SyncApi {
     } on ApiException {
       rethrow;
     } catch (e) {
+      if (e is VpnFailure) throw OfflineException(e.message);
       // Never include the request (it carries the token) in the message.
       throw OfflineException('Server unreachable (${e.runtimeType})');
     }

@@ -466,6 +466,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.0"
+  homevpn:
+    dependency: "direct main"
+    description:
+      path: "../packages/homevpn"
+      relative: true
+    source: path
+    version: "0.1.0"
   hooks:
     dependency: transitive
     description:
