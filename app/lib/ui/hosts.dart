@@ -7,6 +7,7 @@ import 'package:win32_registry/win32_registry.dart';
 import '../services.dart';
 import '../theme.dart';
 import 'dialogs.dart';
+import 'pro.dart';
 import 'terminal.dart';
 import 'vault.dart';
 
@@ -74,7 +75,10 @@ class _HostsPaneState extends State<HostsPane> {
     final messenger = ScaffoldMessenger.of(context);
     final target = t, username = user;
     messenger.showSnackBar(SnackBar(
-      duration: const Duration(seconds: 12),
+      // On a PC it would stay over the New host button until closed. Long
+      // enough to check a host key and type a password first.
+      persist: Platform.isAndroid,
+      duration: const Duration(seconds: 30),
       content: Text('Connecting to ${t.host}'),
       action: SnackBarAction(
         label: 'Save this host',
@@ -839,6 +843,13 @@ class _HostEditorState extends State<HostEditor> {
                   value: f['legacy_algorithms'] == true,
                   onChanged: (v) => setState(() => f['legacy_algorithms'] = v)),
               label('Port forwards'),
+              if (!app.pro.allows(ProFeature.forwards))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(forwards.isEmpty ? 'Reach web pages and databases behind this server' : 'These are kept, but only run with Pro.'),
+                  trailing: const ProBadge(),
+                  onTap: () => showPro(context, ProFeature.forwards),
+                ),
               for (var i = 0; i < forwards.length; i++)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -847,10 +858,11 @@ class _HostEditorState extends State<HostEditor> {
                   onTap: () => _editForward(i),
                   trailing: IconButton(tooltip: 'Remove', icon: const Icon(Icons.close), onPressed: () => setState(() => forwards.removeAt(i))),
                 ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(icon: const Icon(Icons.add, size: 18), label: const Text('Add forward'), onPressed: _editForward),
-              ),
+              if (app.pro.allows(ProFeature.forwards))
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(icon: const Icon(Icons.add, size: 18), label: const Text('Add forward'), onPressed: _editForward),
+                ),
             ]),
           ),
         ),

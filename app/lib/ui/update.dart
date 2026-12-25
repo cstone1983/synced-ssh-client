@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../platform.dart';
 import '../services.dart';
 import '../updater.dart';
 import 'dialogs.dart';
@@ -11,6 +12,7 @@ bool _checkedThisRun = false;
 /// Windows: once per run after unlock, if "Check when the app starts" is on.
 Future<void> checkForUpdatesOnStart(BuildContext context) async {
   if (!Platform.isWindows || _checkedThisRun || isDevBuild) return;
+  Updater.cleanUp();
   if (!App.i.setting<bool>('update_check')) return;
   _checkedThisRun = true;
   try {
@@ -85,6 +87,7 @@ Future<void> offerUpdate(BuildContext context, WindowsUpdate u) async {
     // dropped by a crash.
     App.i.sessions.closeAll();
     App.i.store.kvSet('open_sessions', '0');
+    await Native.clearCopiedSecret();
     await Updater.install(file);
   } catch (e) {
     if (!cancelled && nav.mounted) nav.pop();

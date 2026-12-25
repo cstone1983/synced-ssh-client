@@ -125,8 +125,8 @@ class _CredentialEditorState extends State<CredentialEditor> {
     }
   }
 
-  /// RSA 4096: Android's native generator when it is there (a second or
-  /// two), otherwise pure Dart off the UI thread.
+  /// RSA 4096: Android's or Windows' native generator when it is there (a
+  /// second or two), otherwise pure Dart off the UI thread.
   Future<KeyInfo> _rsa(String comment) async {
     final n = await Native.generateRsa(4096);
     if (n != null) {

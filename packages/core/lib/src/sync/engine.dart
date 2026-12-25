@@ -109,6 +109,9 @@ class SyncEngine {
     _auto();
   }
 
+  /// [_running] is a [lookFor], not a sync.
+  bool _looking = false;
+
   void _auto() {
     if (DateTime.now().isBefore(_notBefore)) return;
     syncOnce();
@@ -129,21 +132,63 @@ class SyncEngine {
 
   /// One full cycle: keyslot, pull, push. Returns true on success. Safe to
   /// call at any time; concurrent calls share one run.
-  Future<bool> syncOnce() => _running ??= _run().whenComplete(() => _running = null);
+  Future<bool> syncOnce() {
+    final busy = _running;
+    // Looking is not syncing: wait for it, then sync.
+    if (busy != null && _looking) return busy.then((_) => syncOnce());
+    return _running ??= _run().whenComplete(() => _running = null);
+  }
 
-  Future<bool> _run() async {
+  Future<bool> _run() => _attempt(() async {
+        final keyslotOk = await _syncKeyslot();
+        final unreadable = await _pull();
+        await _push();
+        store.kvSet('sync_last_success',
+            '${DateTime.now().millisecondsSinceEpoch}');
+        return (unreadable: unreadable, keyslotOk: keyslotOk);
+      });
+
+  /// Reads the changes since this was last called and keeps only the records
+  /// [wanted] accepts; everything else is passed over, and nothing is
+  /// uploaded. For a device that may not sync yet but has to notice
+  /// something in the vault, such as Pro bought on another device. Where
+  /// the next real sync starts reading does not move.
+  Future<bool> lookFor(bool Function(RecState record) wanted) {
+    if (_running != null) return _running!;
+    _looking = true;
+    return _running = _attempt(() async {
+      var cursor = store.kvGet('look_cursor') ?? '';
+      while (true) {
+        final r = await api.pull(cursor);
+        // A server restored from an older backup: read from the start.
+        if (r.head != null && r.head! < (int.tryParse(cursor) ?? 0)) {
+          cursor = '';
+          store.kvSet('look_cursor', null);
+          continue;
+        }
+        for (final c in r.changes) {
+          _mergeChange(c, only: wanted);
+        }
+        cursor = r.cursor;
+        store.kvSet('look_cursor', cursor);
+        if (!r.hasMore) return (unreadable: 0, keyslotOk: true);
+      }
+    }).whenComplete(() {
+      _running = null;
+      _looking = false;
+    });
+  }
+
+  Future<bool> _attempt(
+      Future<({int unreadable, bool keyslotOk})> Function() work) async {
     if (!_vault.isUnlocked || current.phase == SyncPhase.revoked) return false;
     _set(SyncPhase.syncing);
     try {
-      final keyslotOk = await _syncKeyslot();
-      final unreadable = await _pull();
-      await _push();
-      store.kvSet('sync_last_success',
-          '${DateTime.now().millisecondsSinceEpoch}');
+      final done = await work();
       _failures = 0;
       _notBefore = DateTime.fromMillisecondsSinceEpoch(0);
       _set(SyncPhase.idle,
-          unreadable: unreadable, keyslotUnreadable: !keyslotOk);
+          unreadable: done.unreadable, keyslotUnreadable: !done.keyslotOk);
       return true;
     } on OfflineException catch (e) {
       _fail(SyncPhase.offline, e.message);
@@ -246,8 +291,9 @@ class SyncEngine {
 
   // ---- pull / push ----
 
-  /// Returns false if the blob could not be read.
-  bool _mergeChange(RemoteChange c) {
+  /// Returns false if the blob could not be read. With [only], records it
+  /// refuses are read but not kept.
+  bool _mergeChange(RemoteChange c, {bool Function(RecState record)? only}) {
     final RecState remote;
     try {
       remote = RecState.decode(
@@ -259,6 +305,7 @@ class SyncEngine {
     } on TypeError {
       return false;
     }
+    if (only != null && !only(remote)) return true;
     final conflicts = store.mergeRemote(remote, serverSeq: c.seq);
     for (final f in conflicts) {
       _recordConflict(f);

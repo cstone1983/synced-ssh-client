@@ -75,10 +75,29 @@ void main() {
       }
     });
 
-    test('free user in a Play build is locked out of every Pro feature', () {
+    test('free user in a Play build is locked out of every Android Pro feature', () {
       final gate = ProGate(enforced: true);
-      for (final f in ProFeature.values) {
+      for (final f in ProFeature.android) {
         expect(gate.allows(f, now), isFalse);
+      }
+    });
+
+    test('Android keeps forwards, split view and themes free', () {
+      final gate = ProGate(enforced: true);
+      for (final f in [ProFeature.forwards, ProFeature.splitView, ProFeature.themes]) {
+        expect(gate.allows(f, now), isTrue);
+      }
+    });
+
+    test('a free Windows copy is locked out of every Windows Pro feature', () {
+      final gate = ProGate(enforced: true, paid: ProFeature.windows, grace: SharedPro.grace);
+      for (final f in ProFeature.windows) {
+        expect(gate.allows(f, now), isFalse);
+      }
+      gate.update(Entitlement.shared(sub, now));
+      for (final f in ProFeature.windows) {
+        expect(gate.allows(f, now.add(const Duration(days: 30))), isTrue);
+        expect(gate.allows(f, now.add(const Duration(days: 31))), isFalse);
       }
     });
 

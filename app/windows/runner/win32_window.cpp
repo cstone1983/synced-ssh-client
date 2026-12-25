@@ -5,6 +5,10 @@
 
 #include "resource.h"
 
+// Not the Flutter template's name: other Flutter apps use that one, and a
+// second start of this app looks for its window by this class.
+const wchar_t kWindowClassName[] = L"SSHSYNC_MAIN_WINDOW";
+
 namespace {
 
 /// Window attribute that enables dark mode window decorations.
@@ -15,8 +19,6 @@ namespace {
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
-
-constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 
 /// Registry key for app theme preference.
 ///

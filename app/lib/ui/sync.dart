@@ -67,8 +67,14 @@ class _SyncScreenState extends State<SyncScreen> {
               padding: const EdgeInsets.fromLTRB(4, 22, 4, 8),
               child: Text(s.toUpperCase(), style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant, letterSpacing: 0.8)));
 
-          final locked = !sync.allowed;
-          final (IconData icon, Color color, String title) = locked
+          // Connected on Windows without Pro: this PC watches the vault for a
+          // purchase made on the phone.
+          final waiting = sync.waitingForPro;
+          final locked = !sync.connectable;
+          final hadPro = app.pro.entitlement.pro;
+          final (IconData icon, Color color, String title) = waiting && (st?.phase == SyncPhase.idle || st?.phase == SyncPhase.syncing || st == null)
+              ? (Icons.workspace_premium_outlined, scheme.secondary, hadPro ? 'Sync is paused' : 'Connected, waiting for Pro')
+              : locked
               ? (Icons.workspace_premium_outlined, scheme.secondary, sync.configured ? 'Sync is paused' : 'Sync is part of SSH Sync Pro')
               : !sync.configured
               ? (Icons.cloud_off, scheme.onSurfaceVariant, 'Sync is off')
@@ -82,7 +88,7 @@ class _SyncScreenState extends State<SyncScreen> {
 
           return Scaffold(
             appBar: AppBar(title: const Text('Sync'), actions: [
-              if (sync.configured && !locked)
+              if (sync.configured && !locked && !waiting)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: FilledButton.tonalIcon(
@@ -118,13 +124,26 @@ class _SyncScreenState extends State<SyncScreen> {
                                     'Everything stays on this device, and sync picks up where it left off when Pro is back.'
                                 : 'Keep your phone, tablet and PC in step through your own Google Drive or a server you run. '
                                     'Everything is encrypted on the device first; Drive and the server only ever store ciphertext.')
-                          else if (!sync.configured)
+                          else if (waiting) ...[
+                            Text(hadPro
+                                ? 'Your phone last confirmed SSH Sync Pro ${timeAgo(app.pro.entitlement.checkedAt?.millisecondsSinceEpoch)}. '
+                                    'Open SSH Sync on your phone and let it sync, and this PC carries on by itself. Everything stays on this PC meanwhile.'
+                                : 'Get SSH Sync Pro in the Android app, then connect the phone to the same ${sync.isDrive ? 'Google Drive' : 'server'} with "Add device". '
+                                    'Sync starts here by itself within a couple of minutes.'),
+                            if (st?.error != null && st?.phase != SyncPhase.idle)
+                              Padding(padding: const EdgeInsets.only(top: 6), child: Text(st!.error!, style: TextStyle(color: color))),
+                          ] else if (!sync.configured) ...[
                             Text(sync.driveAvailable
                                 ? 'Everything works without it. Sync through your own Google Drive, or a server you run, to keep your devices in step. '
                                     'Only encrypted data ever leaves this device.'
                                 : 'Everything works without it. Connect a server you run to keep your devices in step. '
-                                    'The server only ever stores encrypted data.')
-                          else ...[
+                                    'The server only ever stores encrypted data.'),
+                            if (!sync.allowed)
+                              const Padding(
+                                  padding: EdgeInsets.only(top: 8),
+                                  child: Text('Sync is part of SSH Sync Pro, which you get in the Android app. It covers this PC too. '
+                                      'Connect this PC now or later; it starts syncing once your phone has Pro.')),
+                          ] else ...[
                             if (sync.isDrive)
                               const Text('Google Drive (a hidden app folder only SSH Sync can see)')
                             else
@@ -175,8 +194,20 @@ class _SyncScreenState extends State<SyncScreen> {
                           ],
                           const SizedBox(height: 14),
                           Wrap(spacing: 8, runSpacing: 8, children: [
-                            if (locked)
+                            if (waiting && st?.phase != SyncPhase.revoked)
                               FilledButton.icon(
+                                icon: const Icon(Icons.refresh, size: 18),
+                                label: const Text('Check now'),
+                                onPressed: st?.phase == SyncPhase.syncing
+                                    ? null
+                                    : () async {
+                                        await sync.syncNow();
+                                        _loadDevices();
+                                        if (context.mounted && sync.waitingForPro) toast(context, 'No Pro in this vault yet.');
+                                      },
+                              ),
+                            if (!sync.allowed)
+                              (locked ? FilledButton.icon : OutlinedButton.icon)(
                                 icon: const Icon(Icons.workspace_premium_outlined),
                                 label: const Text('See Pro'),
                                 onPressed: () => Navigator.push(
