@@ -64,11 +64,13 @@ class _PassphraseCheck extends StatefulWidget {
 
 class _PassphraseCheckState extends State<_PassphraseCheck> {
   final pass = TextEditingController();
+  final focus = FocusNode();
   bool hidden = true, busy = false, wrong = false;
 
   @override
   void dispose() {
     pass.dispose();
+    focus.dispose();
     super.dispose();
   }
 
@@ -85,6 +87,8 @@ class _PassphraseCheckState extends State<_PassphraseCheck> {
       busy = false;
       wrong = true;
     });
+    // On a PC, clicking the button took the keyboard away from the field.
+    focus.requestFocus();
   }
 
   @override
@@ -92,6 +96,7 @@ class _PassphraseCheckState extends State<_PassphraseCheck> {
         title: Text(widget.title),
         content: TextField(
           controller: pass,
+          focusNode: focus,
           autofocus: true,
           readOnly: busy,
           obscureText: hidden,
