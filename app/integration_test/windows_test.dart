@@ -24,6 +24,7 @@ import 'package:sshsync/pro.dart';
 import 'package:sshsync/services.dart';
 import 'package:sshsync/ui/pro.dart';
 import 'package:sshsync/ui/terminal.dart';
+import 'package:sshsync/ui/vault.dart';
 import 'package:sshsync/updater.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
@@ -406,11 +407,11 @@ void main() {
       await see(find.text('tester (saved password)'));
       await shot('suggested-hosts');
       check(!app.hosts.any((h) => h.str('nickname') == 'Suggested NAS'), 'in the vault before a tap');
-      await tap(find.text('Add').hitTestable());
+      await tap(find.widgetWithText(FilledButton, 'Add'));
       final nas = app.hosts.firstWhere((h) => h.str('nickname') == 'Suggested NAS', orElse: () => throw StateError('not added'));
       check(ConnectSpec.fromHost(app.store, nas).password == sshPassword, 'not linked to the saved login');
       await see(find.text('1 new host'));
-      await tap(find.text('Dismiss').hitTestable());
+      await tap(find.widgetWithText(TextButton, 'Dismiss'));
       await settle(1500);
       await shot('suggested-host-added');
       check(!app.hosts.any((h) => h.str('hostname') == 'other.example'), 'the dismissed one was added');
@@ -437,6 +438,37 @@ void main() {
       final file = await Backup.export(app.store, 'backup-pass-2026');
       final n = await Backup.import(app.store, file, 'backup-pass-2026');
       check(n > 0, 'nothing in the backup');
+    });
+
+    await step('Exporting a private key asks for the passphrase again', () async {
+      final cred = app.credentials.firstWhere((c) => c.str('private_key').isNotEmpty);
+      final file = File('${outDir.path}\\exported.pem');
+      saveFileForTests = (name, bytes) async {
+        note('saved as $name');
+        file.writeAsBytesSync(bytes);
+        return true;
+      };
+      await tap(find.byTooltip('Vault'));
+      await tap(find.text(cred.str('label')));
+      await tap(find.text('Export private key'));
+      await shot('export-key-warning');
+      await tap(inDialog(find.text('Continue')));
+      await enter('Master passphrase', 'not the passphrase');
+      await tap(inDialog(find.text('Export')));
+      await see(find.text('That passphrase is wrong.'));
+      await shot('export-key-check');
+      check(!file.existsSync(), 'exported with a wrong passphrase');
+      await enter('Master passphrase', master);
+      await tap(inDialog(find.text('Export')));
+      await until(file.existsSync, 'the exported key');
+      saveFileForTests = null;
+      // Windows' own ssh-keygen reads it and finds the same public key.
+      final r = await Process.run('ssh-keygen', ['-y', '-f', file.path]);
+      file.deleteSync();
+      final public = cred.str('public_key').split(' ').take(2).join(' ');
+      check('${r.stdout}'.startsWith(public), 'not the same key: ${r.stdout}${r.stderr}');
+      await tap(find.byType(BackButton));
+      await tap(find.byTooltip('Terminals'));
     });
 
     await step('The updater reads GitHub, downloads and checks an installer', () async {

@@ -49,6 +49,7 @@ logic; this covers what only a device can show. Tick each box per platform.
 
 ## Vault
 - [ ] Import an OpenSSH key (encrypted and not) and a PuTTY `.ppk`; copy/export the public key.
+- [ ] Vault > a credential with a key > Export private key: it warns, asks for the master passphrase although the app is unlocked, and refuses a wrong one. Cancel anywhere saves nothing. The saved file logs in from another SSH client (`ssh -i`). Android with fingerprint unlock on: asks for the fingerprint, and for the passphrase if that is cancelled.
 - [ ] Android: "RSA 4096 (older servers)" makes a key in a few seconds, and a server accepts it (`ssh-copy-id`, then log in).
 - [ ] Auto-lock: set 1 minute, background the app for 2 minutes: locked on return, sessions still running.
 - [ ] Biometric unlock on Android (fingerprint). Windows: there is no Windows Hello switch in Settings or on the unlock screen.

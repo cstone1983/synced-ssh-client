@@ -22,7 +22,7 @@ class App extends ChangeNotifier {
   final Vault vault;
   final Store store;
   final SessionManager sessions;
-  final secure = SecureStore();
+  final SecureStore secure = secureForTests ?? SecureStore();
   late final SyncService sync = SyncService(this);
   late final ProService pro = ProService(store.kvGet, store.kvSet)
     ..onEntitlementChanged = (() => sync.onEntitlementChanged())
@@ -33,6 +33,10 @@ class App extends ChangeNotifier {
   void _sharePro(Entitlement e) {
     if (pro.tellsVault && vault.isUnlocked) SharedPro.publish(store, e);
   }
+
+  /// Tests: a stand-in for the system's secure storage and fingerprint prompt.
+  @visibleForTesting
+  static SecureStore? secureForTests;
 
   /// Sessions that were open when the app last stopped unexpectedly.
   int interruptedSessions = 0;
@@ -171,6 +175,24 @@ class App extends ChangeNotifier {
     } else {
       await secure.clearBiometricKey();
       store.kvSet('biometric', null, notify: true);
+    }
+  }
+
+  /// Is this the owner, now? For things an unlocked app alone must not
+  /// allow. Unlike unlocking, neither check changes anything: not the lock,
+  /// not the fingerprint setting.
+  Future<bool> checkPassphrase(String passphrase) => vault.verify(keyslot!, passphrase);
+
+  /// Shows the fingerprint prompt. True only if it released this vault's key.
+  Future<bool> checkBiometrics() async {
+    if (!biometricEnabled) return false;
+    final r = await secure.readBiometricKey();
+    if (r.state != BioRead.ok || !vault.isUnlocked) return false;
+    final own = vault.exportKey();
+    try {
+      return base64.encode(own) == r.key;
+    } finally {
+      zero(own);
     }
   }
 

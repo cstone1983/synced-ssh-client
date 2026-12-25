@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:sshsync/main.dart' as app_main;
 import 'package:sshsync/ui/terminal.dart';
+import 'package:sshsync/ui/vault.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 import 'package:xterm/xterm.dart';
 
@@ -900,6 +901,41 @@ Future<void> keys() async {
     check((await run(s, 'echo KEY-LOGIN')).contains('KEY-LOGIN'), 'key login did not give a shell');
     await closeAllSessions();
   }, needs: ready);
+
+  await step('Keys', 'Export the private key: asks for the passphrase again, and the file logs in', () async {
+    // Android's own save screen is left out: the file comes here instead.
+    String? pem;
+    saveFileForTests = (name, bytes) async {
+      note('saved as $name');
+      pem = utf8.decode(List.of(bytes));
+      return true;
+    };
+    try {
+      await nav('Vault');
+      await tap(find.text('CI password'));
+      await tap(find.text('Export private key'));
+      await shot('export key warning');
+      await tapDialog('Continue');
+      await enterField('Master passphrase', 'not-my-passphrase');
+      await tapDialog('Export', settleMs: 1500);
+      await waitFor(find.text('That passphrase is wrong.'), timeout: const Duration(seconds: 30));
+      await shot('export key wrong passphrase');
+      check(pem == null, 'exported with a wrong passphrase');
+      await enterField('Master passphrase', master);
+      await tapDialog('Export', settleMs: 1500);
+      await waitUntil(() => pem != null, 'the exported key', timeout: const Duration(seconds: 30));
+    } finally {
+      saveFileForTests = null;
+    }
+    await back();
+    final s = app.sessions.open(ConnectSpec(
+        label: 'exported', host: runner, port: sshPort, username: sshUser, authOrder: AuthOrder.keyOnly, privateKeyPem: pem));
+    currentSession.value = s.id;
+    await nav('Sessions');
+    await waitConnected(s);
+    check((await run(s, 'echo EXPORTED-KEY')).contains('EXPORTED-KEY'), 'the exported key gave no shell');
+    await closeAllSessions();
+  }, needs: ['Generate an Ed25519 key, install it, switch to key only']);
 
   await step('Keys', 'Generate an RSA 4096 key', () async {
     await nav('Vault');
