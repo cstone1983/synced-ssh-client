@@ -23,8 +23,13 @@ types, or anything else inside a record. Records are encrypted on the device
 before upload. The keyslot it stores is sealed under a sync key that never
 reaches the server, so stealing the database gives nothing to brute-force.
 
+**One exception, only if you use it:** a [suggested host](#suggested-hosts)
+(a name, an address and a username, never a login) is readable on the server
+from the moment you put it there until you add or dismiss it in the app.
+
 A hostile or broken server could still withhold changes, serve old ones, or
-delete everything. It cannot read or forge records. Keep your own backups.
+delete everything. It could also suggest a host, which does nothing until you
+add it in the app. It cannot read or forge records. Keep your own backups.
 
 Device tokens and enrollment codes are stored only as SHA-256 hashes, and are
 never written to the log. The single exception is the enrollment code the
@@ -313,6 +318,33 @@ restores onto a clean install without any server.
 - Anyone who can run commands on the VM can enroll a device. That gives them
   ciphertext only, but protect the VM accordingly.
 
+## Suggested hosts
+
+Someone (or something, such as an assistant that runs commands on the VM) can
+suggest a host for you to add, without a device token, your sync key or your
+passphrase:
+
+```sh
+docker compose exec server sshsync suggest-host --name NAS --address 10.0.0.5 --port 22 --user admin
+docker compose exec server sshsync suggested-hosts      # what is still waiting
+docker compose exec server sshsync withdraw-host <id>   # take one back
+```
+
+The app shows it at the top of the host list after its next sync, with the
+full address, and you tap **Add** or **Dismiss**. On Add the app writes the
+host into your vault itself, encrypted like any other; you give it a login
+there. Either way the suggestion is deleted from the server and disappears on
+your other devices.
+
+- The list is **not encrypted**. It takes a name, an address, a port and a
+  username. Never put a password in any of them.
+- Suggestions can only be made with this command on the server. There is no
+  API call for it, so a device token can't make one.
+- At most 50 wait at a time. The same address and username is listed once.
+- A database backup taken while a host was waiting still holds it.
+- Apps from before this feature ignore the list. Newer apps work with older
+  servers, which have no list.
+
 ## Upgrading
 
 ```sh
@@ -379,6 +411,8 @@ All JSON. Blobs are standard base64. Errors are
 | `GET /v1/devices` | device | list devices |
 | `DELETE /v1/devices/{id}` | device | revoke a device |
 | `POST /v1/devices/self/rotate-token` | device | body `{token_hash}` (client-made token; repeat is harmless), old one dies. Without a body the server makes the token and returns it |
+| `GET /v1/suggested-hosts` | device | hosts waiting to be added or dismissed: `{hosts: [{id, name, hostname, port, username, created_at}]}` |
+| `DELETE /v1/suggested-hosts/{id}` | device | it was added or dismissed; `{removed: false}` when another device was first |
 | `GET /v1/status` | device | server time, record count, cursor |
 
 ## Development
@@ -391,4 +425,5 @@ uv run pytest
 Layout: `app/main.py` (factory, bootstrap), `routes.py` (endpoints),
 `db.py` (tables, transactions), `security.py` (tokens, codes, rate limiter),
 `middleware.py` (request IDs, body cap, logging, 500s), `schemas.py`,
-`errors.py`, `config.py`, `cli.py`.
+`errors.py`, `config.py`, `suggestions.py` (hosts waiting to be added),
+`cli.py`.

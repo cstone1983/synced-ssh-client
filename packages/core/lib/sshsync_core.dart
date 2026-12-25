@@ -8,6 +8,7 @@ export 'src/sync/drive.dart';
 export 'src/sync/engine.dart';
 export 'src/sync/hlc.dart';
 export 'src/sync/merge.dart';
+export 'src/sync/suggestions.dart';
 export 'src/util.dart';
 export 'src/vault/backup.dart';
 export 'src/vault/vault.dart';

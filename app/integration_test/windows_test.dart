@@ -162,12 +162,19 @@ Future<TerminalSession> open(String nickname) async {
   return s;
 }
 
-Future<String> enrollCode() async {
+/// The sync server's own command, as `docker exec ... sshsync` would run it.
+Future<String> serverCli(List<String> args) async {
   final server = Directory('${Platform.environment['GITHUB_WORKSPACE']}\\server');
-  final r = await Process.run('${server.path}\\.venv\\Scripts\\python.exe', ['-m', 'app.cli', 'enroll-code'],
+  final r = await Process.run('${server.path}\\.venv\\Scripts\\python.exe', ['-m', 'app.cli', ...args],
       workingDirectory: server.path);
-  final m = RegExp(r'[A-HJKMNP-Z2-9]{5}-[A-HJKMNP-Z2-9]{5}').firstMatch('${r.stdout}${r.stderr}');
-  if (m == null) throw StateError('no code: ${r.stdout} ${r.stderr}');
+  if (r.exitCode != 0) throw StateError('${args.first}: ${r.stdout} ${r.stderr}');
+  return '${r.stdout}${r.stderr}';
+}
+
+Future<String> enrollCode() async {
+  final out = await serverCli(['enroll-code']);
+  final m = RegExp(r'[A-HJKMNP-Z2-9]{5}-[A-HJKMNP-Z2-9]{5}').firstMatch(out);
+  if (m == null) throw StateError('no code: $out');
   return m.group(0)!;
 }
 
@@ -387,6 +394,26 @@ void main() {
       check(store.list(RecordType.host).any((h) => h.str('nickname') == 'from pc'), 'the PC\'s change did not reach the phone');
       phone.dispose();
       api.close();
+    });
+
+    await step('Hosts suggested on the server wait for Add or Dismiss', () async {
+      await serverCli(['suggest-host', '--name', 'Suggested NAS', '--address', '192.0.2.20', '--port', '2222', '--user', 'admin']);
+      await serverCli(['suggest-host', '--name', 'Not mine', '--address', 'other.example']);
+      await tap(find.byTooltip('Terminals'));
+      await app.sync.syncNow();
+      await see(find.text('2 new hosts'));
+      await see(find.text('admin@192.0.2.20:2222'));
+      await shot('suggested-hosts');
+      check(!app.hosts.any((h) => h.str('nickname') == 'Suggested NAS'), 'in the vault before a tap');
+      await tap(find.text('Add').hitTestable());
+      check(app.hosts.any((h) => h.str('nickname') == 'Suggested NAS' && h.integer('port') == 2222), 'not added');
+      await see(find.text('1 new host'));
+      await tap(find.text('Dismiss').hitTestable());
+      await settle(1500);
+      await shot('suggested-host-added');
+      check(!app.hosts.any((h) => h.str('hostname') == 'other.example'), 'the dismissed one was added');
+      final left = await serverCli(['suggested-hosts']);
+      check(left.contains('No hosts are waiting'), 'still on the server: $left');
     });
 
     await step('With Pro, a port forward carries traffic and split view opens', () async {

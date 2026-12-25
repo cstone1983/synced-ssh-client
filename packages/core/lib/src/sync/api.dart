@@ -8,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:pointycastle/digests/sha256.dart';
 
+import 'suggestions.dart';
+
 class ApiException implements Exception {
   final int status;
   final String code;
@@ -412,6 +414,30 @@ class HttpSyncApi implements SyncApi {
     final j = await _send('POST', '/v1/enrollment-codes');
     return (code: j['code'] as String, expiresAt: j['expires_at'] as int);
   }
+
+  /// Hosts waiting for the user to add or dismiss, oldest first. Null when
+  /// the server is too old to have such a list. Entries that aren't plain
+  /// hosts are left out.
+  Future<List<SuggestedHost>?> suggestedHosts() async {
+    try {
+      final j = await _send('GET', '/v1/suggested-hosts');
+      final list = j['hosts'];
+      if (list is! List) return const [];
+      return list
+          .map(SuggestedHost.tryParse)
+          .nonNulls
+          .take(SuggestedHost.maxShown)
+          .toList();
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// Takes a suggested host off the server's list, for every device: it was
+  /// added or dismissed here. Fine to repeat.
+  Future<void> settleSuggestion(String id) =>
+      _send('DELETE', '/v1/suggested-hosts/$id');
 
   Future<Map<String, dynamic>> status() => _send('GET', '/v1/status');
 

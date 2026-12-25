@@ -255,6 +255,9 @@ class _HostsPaneState extends State<HostsPane> {
     final loose = hosts.where((h) => !groups.containsKey(h.get<String>('group_id')) && !h.flag('pinned')).toList();
     if (loose.isNotEmpty) sections.add(('__none', sections.isEmpty ? 'Hosts' : 'Ungrouped', loose));
 
+    // Not while searching or selecting: those are about saved hosts.
+    final waiting = q.isEmpty && selected == null ? app.sync.suggestions : const <SuggestedHost>[];
+
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
@@ -329,7 +332,7 @@ class _HostsPaneState extends State<HostsPane> {
               ]),
       ),
       Expanded(
-        child: sections.isEmpty
+        child: sections.isEmpty && waiting.isEmpty
             ? Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
@@ -338,6 +341,7 @@ class _HostsPaneState extends State<HostsPane> {
                 ),
               )
             : ListView(padding: const EdgeInsets.only(bottom: 88, top: 4), children: [
+                if (waiting.isNotEmpty) SuggestedHosts(waiting),
                 for (final (id, title, list) in sections) ...[
                   InkWell(
                     onTap: () => setState(() => collapsed.contains(id) ? collapsed.remove(id) : collapsed.add(id)),
@@ -358,6 +362,74 @@ class _HostsPaneState extends State<HostsPane> {
               ]),
       ),
     ]);
+  }
+}
+
+/// Hosts waiting on the sync server for a yes or no. Nothing of them is in the
+/// vault yet, so the whole address is shown: it is what the user agrees to.
+class SuggestedHosts extends StatelessWidget {
+  final List<SuggestedHost> hosts;
+  const SuggestedHosts(this.hosts, {super.key});
+
+  void _add(BuildContext context, SuggestedHost s) {
+    final id = App.i.addSuggestedHost(s);
+    final nav = Navigator.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 8),
+        content: Text('Added ${s.name}. It has no saved password or key yet.'),
+        action: SnackBarAction(
+          label: 'Set login',
+          onPressed: () {
+            final host = App.i.unlocked ? App.i.store.get(id) : null;
+            if (host != null) nav.push(MaterialPageRoute<void>(builder: (_) => HostEditor(host: host)));
+          },
+        ),
+      ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final quiet = TextStyle(fontSize: 12, color: scheme.onSurfaceVariant);
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: scheme.primary)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.playlist_add, size: 20, color: scheme.primary),
+            const SizedBox(width: 8),
+            Expanded(child: Text('${hosts.length} new host${hosts.length == 1 ? '' : 's'}', style: text.titleSmall)),
+          ]),
+          const SizedBox(height: 4),
+          Text('Suggested on your sync server. Check the address before you add it.', style: quiet),
+          for (final (i, s) in hosts.indexed) ...[
+            if (i > 0) const Divider(height: 1),
+            const SizedBox(height: 10),
+            Text(s.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+            const SizedBox(height: 2),
+            // Never cut short, and always left to right.
+            Text(s.address, textDirection: TextDirection.ltr, style: const TextStyle(fontFamily: mono, fontSize: 13)),
+            if (App.i.hostAt(s.hostname, s.port) case final have?)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text('You already have this address, as "${have.str('nickname', have.str('hostname'))}".',
+                    style: quiet.copyWith(color: scheme.tertiary)),
+              ),
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              TextButton(onPressed: () => App.i.sync.settleSuggestion(s.id), child: const Text('Dismiss')),
+              const SizedBox(width: 8),
+              FilledButton.tonal(onPressed: () => _add(context, s), child: const Text('Add')),
+            ]),
+          ],
+        ]),
+      ),
+    );
   }
 }
 

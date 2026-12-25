@@ -64,6 +64,23 @@ class Keyslot(Base):
     updated_at: Mapped[int] = mapped_column(BigInteger)
 
 
+class SuggestedHost(Base):
+    """A host waiting for the owner to add or dismiss it in the app.
+
+    The one thing here that is not encrypted. It holds an address and never a
+    login, comes in only through the CLI on this machine, and the row is
+    deleted as soon as a device has dealt with it. See suggestions.py.
+    """
+
+    __tablename__ = "suggested_hosts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    hostname: Mapped[str] = mapped_column(String(253))
+    port: Mapped[int] = mapped_column()
+    username: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[int] = mapped_column(BigInteger)
+
+
 class Database:
     def __init__(self, path: str) -> None:
         parent = os.path.dirname(os.path.abspath(path))
@@ -85,6 +102,9 @@ class Database:
             # numbers could be reused and clients would skip changes.
             cur.execute("PRAGMA synchronous=FULL")
             cur.execute("PRAGMA foreign_keys=ON")
+            # Overwrite what is deleted: a suggested host should not linger
+            # in the file after it was added or dismissed.
+            cur.execute("PRAGMA secure_delete=ON")
             cur.close()
 
         @event.listens_for(self.engine, "begin")
@@ -93,6 +113,9 @@ class Database:
             # which is what makes seq assignment gap-free and ordered.
             conn.exec_driver_sql("BEGIN IMMEDIATE")
 
+        # Also how an existing database gets a table added in a later version.
+        # An older server ignores tables it doesn't know, so going back works
+        # without touching the file.
         Base.metadata.create_all(self.engine)
         with self.tx() as s:
             defaults = {

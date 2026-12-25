@@ -68,7 +68,7 @@ jobs:
         run: |
           dart pub get
           SSHSYNC_TEST_URL=http://127.0.0.1:18080 SSHSYNC_TEST_CODE="$(cat "$RUNNER_TEMP/code")" \
-            SSHSYNC_TEST_DB="$RUNNER_TEMP/data/sshsync.db" dart test -t integration
+            SSHSYNC_TEST_CLI="docker exec sshsync sshsync" SSHSYNC_TEST_DB="$RUNNER_TEMP/data/sshsync.db" dart test -t integration
 
   server-deploy:
     # The copy-paste compose files from the setup guide, run against the image

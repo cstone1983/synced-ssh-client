@@ -147,7 +147,8 @@ class _AppShellState extends State<AppShell> {
         selectedIndex: i,
         onDestinationSelected: (v) => setState(() => index = v),
         destinations: [
-          const NavigationDestination(icon: Icon(Icons.dns_outlined), selectedIcon: Icon(Icons.dns), label: 'Hosts'),
+          NavigationDestination(
+              icon: _badge(const Icon(Icons.dns_outlined), app.sync.suggestions.length), selectedIcon: const Icon(Icons.dns), label: 'Hosts'),
           NavigationDestination(icon: _badge(const Icon(Icons.terminal), active), label: 'Sessions'),
           const NavigationDestination(icon: Icon(Icons.key_outlined), selectedIcon: Icon(Icons.key), label: 'Vault'),
           NavigationDestination(icon: _badge(const Icon(Icons.sync), attention), label: 'Sync'),

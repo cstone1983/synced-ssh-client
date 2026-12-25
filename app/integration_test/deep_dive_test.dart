@@ -1322,6 +1322,37 @@ Future<void> syncDeepDive() async {
     await shot('host from the other device');
   }, needs: both);
 
+  await step('Sync', 'Hosts suggested on the server wait for Add or Dismiss', () async {
+    Future<String> server(String command) async {
+      final r = await control('/exec/sshsync-test', method: 'POST', body: 'sshsync $command');
+      check(r['code'] == 0, 'sshsync $command: $r');
+      return '${r['out']}';
+    }
+
+    await server("suggest-host --name 'Suggested NAS' --address 192.0.2.20 --port 2222 --user admin");
+    await server("suggest-host --name 'Not mine' --address other.example");
+    await nav('Sync');
+    await syncNowUi();
+    await nav('Hosts');
+    await waitFor(find.text('2 new hosts'), timeout: const Duration(seconds: 20));
+    check(find.text('admin@192.0.2.20:2222').evaluate().isNotEmpty, 'the full address is not shown');
+    check(!app.hosts.any((h) => h.str('nickname') == 'Suggested NAS'), 'in the vault before a tap');
+    await shot('suggested hosts');
+    await tap(find.text('Add').first);
+    check(app.hosts.any((h) => h.str('nickname') == 'Suggested NAS' && h.integer('port') == 2222), 'Add did not save it');
+    await waitFor(find.text('1 new host'));
+    await tap(find.text('Dismiss').first);
+    await waitGone(find.text('1 new host'));
+    await shot('suggested host added');
+    await waitUntil(() => app.store.pendingCount == 0, 'the new host to upload', timeout: const Duration(seconds: 40));
+    await sleep(1500);
+    final left = await server('suggested-hosts');
+    check(left.contains('No hosts are waiting'), 'still on the server: $left');
+    await bSync();
+    check(bStore!.list(RecordType.host).any((h) => h.str('hostname') == '192.0.2.20'), 'the other device did not get it');
+    check(!bStore!.list(RecordType.host).any((h) => h.str('hostname') == 'other.example'), 'the dismissed one was added');
+  }, needs: both);
+
   await step('Sync', 'Same field edited on both: conflict to review', () async {
     final h = hostNamed('Test box')!;
     final bh = bStore!.list(RecordType.host).firstWhere((x) => x.str('nickname') == 'Test box');

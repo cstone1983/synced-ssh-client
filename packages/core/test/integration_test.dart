@@ -5,8 +5,8 @@ library;
 //
 // By default this starts the server from ../../server with `uv`. To test a
 // server that is already running (for example in Docker), set
-// SSHSYNC_TEST_URL, SSHSYNC_TEST_CODE (a fresh enrollment code) and
-// optionally SSHSYNC_TEST_DB (path of its SQLite file, for the plaintext scan).
+// SSHSYNC_TEST_URL, SSHSYNC_TEST_CODE (a fresh enrollment code),
+// SSHSYNC_TEST_CLI (how to run its `sshsync` command) and optionally SSHSYNC_TEST_DB (path of its SQLite file, for the plaintext scan).
 
 import 'dart:convert';
 import 'dart:io';
@@ -65,6 +65,16 @@ void main() {
     }
     fail('server did not start:\n$out');
   });
+
+  /// The server's own command line, as someone on that machine runs it.
+  Future<String> cli(List<String> args) async {
+    final how = Platform.environment['SSHSYNC_TEST_CLI']?.split(' ') ?? ['uv', 'run', 'sshsync'];
+    final r = await Process.run(how.first, [...how.skip(1), ...args],
+        workingDirectory: '../../server',
+        environment: {if (server != null) 'SSHSYNC_DB_PATH': dbPath!});
+    if (r.exitCode != 0) fail('${args.first}: ${r.stdout}${r.stderr}');
+    return '${r.stdout}';
+  }
 
   tearDownAll(() {
     server?.kill();
@@ -164,6 +174,18 @@ void main() {
         }
       }
     }
+
+    // a host suggested on the server, while it runs: both devices see it,
+    // one settles it, and the vault's records don't move
+    final before = await apiA.status();
+    await cli(['suggest-host', '--name', 'Rack NAS', '--address', '10.77.0.5', '--port', '2222', '--user', 'admin']);
+    for (final api in [apiA, apiB]) {
+      expect((await api.suggestedHosts())!.map((h) => '${h.name} ${h.address}'), ['Rack NAS admin@10.77.0.5:2222']);
+    }
+    await apiA.settleSuggestion((await apiA.suggestedHosts())!.single.id);
+    expect(await apiB.suggestedHosts(), isEmpty);
+    expect(await cli(['suggested-hosts']), contains('No hosts are waiting'));
+    expect((await apiA.status())['cursor'], before['cursor']);
 
     // devices, token rotation, revocation
     final devices = await apiA.devices();

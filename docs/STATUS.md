@@ -1,6 +1,21 @@
 # Status
 
-Last updated 2026-12-21.
+Last updated 2026-12-25.
+
+## Suggested hosts (December 2026)
+
+A host can be put on a waiting list on the sync server (`sshsync
+suggest-host`, run on the server) and added or dismissed in the app. The
+vault, its format and its encryption are unchanged: the app writes an added
+host itself. The list is the one thing on the server that isn't encrypted;
+it holds a name, address, port and username, and an entry is deleted once
+dealt with. Details in `server/README.md`, "Suggested hosts".
+
+- Server: `app/suggestions.py`, one new table. Existing databases get it at
+  the first start; an older server ignores it.
+- App: `packages/core/lib/src/sync/suggestions.dart` (checks what the server
+  sends), `SyncService` and `SuggestedHosts` in `app/lib/ui/hosts.dart`.
+- Not with Google Drive sync, which has no server to hold a list.
 
 ## Windows app (December 2026)
 

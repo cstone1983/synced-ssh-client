@@ -14,7 +14,7 @@
 <p>The sync server keeps your hosts, keys and trusted host keys in step between your phone, tablet and Windows PC. It runs in Docker on any Linux machine that stays on, and setup takes about 15 minutes.</p>
 
 <div class="note">
-<p><strong>What the server can see.</strong> Every record is encrypted and padded on your device before it is sent. The server stores that ciphertext, a name and platform for each device (for example "Pixel 9", "android") and a hash of each device's token. It cannot read hostnames, usernames, passwords, keys or anything else in your vault. You run it; we never see it.</p>
+<p><strong>What the server can see.</strong> Every record is encrypted and padded on your device before it is sent. The server stores that ciphertext, a name and platform for each device (for example "Pixel 9", "android") and a hash of each device's token. It cannot read hostnames, usernames, passwords, keys or anything else in your vault. You run it; we never see it. The one thing it can hold unencrypted is a host you or someone else with access to it suggests with its own command: that name, address and username stay readable there until you add or dismiss it in the app.</p>
 </div>
 
 <h2>What you need</h2>

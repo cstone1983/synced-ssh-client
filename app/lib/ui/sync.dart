@@ -137,7 +137,7 @@ class _SyncScreenState extends State<SyncScreen> {
                                 ? 'Everything works without it. Sync through your own Google Drive, or a server you run, to keep your devices in step. '
                                     'Only encrypted data ever leaves this device.'
                                 : 'Everything works without it. Connect a server you run to keep your devices in step. '
-                                    'The server only ever stores encrypted data.'),
+                                    'Your vault is encrypted before it leaves this device.'),
                             if (!sync.allowed)
                               const Padding(
                                   padding: EdgeInsets.only(top: 8),

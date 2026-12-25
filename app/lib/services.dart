@@ -283,11 +283,63 @@ class App extends ChangeNotifier {
       sessions.openHost(host,
           defaultKeepalive: setting<int>('keepalive'), withForwards: pro.allows(ProFeature.forwards));
 
+  /// The login for a host that came from outside: one that asks for the
+  /// password, as "Save this host" makes after a quick connect. A saved login
+  /// with the same username is never picked: "root" on one server says
+  /// nothing about "root" on another, and its password would be sent there.
+  /// One that holds no secret can be shared. A new one gets [id], if given.
+  String? _askingLogin(String? username, {String? id}) {
+    final u = username?.trim();
+    if (u == null || u.isEmpty) return null;
+    final all = credentials;
+    final have = all
+        .where((c) =>
+            c.str('username') == u &&
+            c.flag('prompt_password') &&
+            c.str('password').isEmpty &&
+            c.str('private_key').isEmpty)
+        .firstOrNull;
+    if (have != null) return have.id;
+    return store.put(RecordType.credential, id: id, {
+      'label': all.any((c) => c.str('label') == u) ? '$u (asks for password)' : u,
+      'username': u,
+      'prompt_password': true,
+    });
+  }
+
+  /// Saves a suggested host in the vault, because the user asked for it, and
+  /// takes it off the server's list. Its login only asks for the password.
+  /// Returns the new host's id.
+  ///
+  /// The ids come from the suggestion's, so adding it on two devices before
+  /// they sync still makes one host.
+  String addSuggestedHost(SuggestedHost s) {
+    final id = vault.deterministicId('suggested-host|${s.id}');
+    if (store.syncRow(id) == null) {
+      store.put(RecordType.host, id: id, {
+        'nickname': s.name,
+        'hostname': s.hostname,
+        'port': s.port,
+        'credential_id': _askingLogin(s.username, id: vault.deterministicId('suggested-login|${s.id}')),
+        'auth_order': AuthOrder.keyThenPassword,
+        'group_id': null,
+        'tags': <String>[],
+        'notes': '',
+      });
+    }
+    sync.settleSuggestion(s.id);
+    return id;
+  }
+
+  /// The saved host with this address, if there is one.
+  Rec? hostAt(String hostname, int port) => hosts
+      .where((r) => _address(r.str('hostname'), r.integer('port', 22)) == _address(hostname, port))
+      .firstOrNull;
+
   static String _address(String hostname, int port) => '${hostname.toLowerCase()}:$port';
 
   /// Whether a host with this address is already saved.
-  bool hasHost(ImportedHost h) =>
-      hosts.any((r) => _address(r.str('hostname'), r.integer('port', 22)) == _address(h.hostname, h.port));
+  bool hasHost(ImportedHost h) => hostAt(h.hostname, h.port) != null;
 
   /// Adds imported hosts, skipping ones already present (same hostname and
   /// port). Returns how many were added. [logins] says which saved login goes
@@ -303,27 +355,6 @@ class App extends ChangeNotifier {
       byName[h.str('nickname').toLowerCase()] = h.id;
     }
     final groupIds = {for (final g in groups) g.str('name').toLowerCase(): g.id};
-    // Imported hosts get a login that asks for the password, as "Save this
-    // host" does after a quick connect. A saved login with the same username
-    // is never picked for them: "root" on one server says nothing about
-    // "root" on another, and its password would be sent there. One that holds
-    // no secret can be shared.
-    final creds = {
-      for (final c in credentials)
-        if (c.flag('prompt_password') &&
-            c.str('password').isEmpty &&
-            c.str('private_key').isEmpty)
-          c.str('username'): c.id
-    };
-    String? credFor(String? user) {
-      final u = user?.trim();
-      if (u == null || u.isEmpty) return null;
-      return creds[u] ??= store.put(RecordType.credential, {
-        'label': credentials.any((c) => c.str('label') == u) ? '$u (asks for password)' : u,
-        'username': u,
-        'prompt_password': true,
-      });
-    }
     final fresh = <ImportedHost, String>{};
     for (final h in items) {
       final key = _address(h.hostname, h.port);
@@ -342,7 +373,7 @@ class App extends ChangeNotifier {
         'nickname': h.nickname,
         'hostname': h.hostname,
         'port': h.port,
-        'credential_id': logins[h] ?? credFor(h.user),
+        'credential_id': logins[h] ?? _askingLogin(h.user),
         'auth_order': AuthOrder.keyThenPassword,
         'group_id': groupId,
         'tags': h.tags,
@@ -384,6 +415,17 @@ class SyncService {
   /// Google sign-in for Drive sync, or null where this build can't offer it.
   late final DriveAuth? driveAuth = driveAuthForTests ?? DriveAuth.forPlatform(app.secure);
 
+  /// Tests: a stand-in sync server.
+  @visibleForTesting
+  static http.Client Function()? serverClientForTests;
+
+  /// A client for a sync server; null for the usual one.
+  static http.Client? _client(String? pin) => serverClientForTests != null
+      ? serverClientForTests!()
+      : (pin == null || pin.isEmpty)
+          ? null
+          : HttpSyncApi.pinnedClient(pin);
+
   /// Tests: a stand-in Google sign-in and HTTP client for Drive.
   @visibleForTesting
   static DriveAuth? driveAuthForTests;
@@ -405,7 +447,7 @@ class SyncService {
   HttpSyncApi _api(String url, String token, String? pin,
           {String? pending, TokenSaver? save}) =>
       HttpSyncApi(url, token,
-          client: (pin == null || pin.isEmpty) ? null : HttpSyncApi.pinnedClient(pin),
+          client: _client(pin),
           pendingToken: pending,
           saveTokens: save);
 
@@ -453,9 +495,80 @@ class SyncService {
   }
 
   void _onStatus(SyncStatus s) {
-    // Another device's purchase, or its end, came in with this sync.
-    if (s.phase == SyncPhase.idle && app.unlocked) app.pro.readVault(_store);
+    if (s.phase == SyncPhase.idle && app.unlocked) {
+      // Another device's purchase, or its end, came in with this sync.
+      app.pro.readVault(_store);
+      unawaited(_readSuggestions());
+    }
     app.touch();
+  }
+
+  // ---- suggested hosts ----
+
+  List<SuggestedHost> _suggested = const [];
+
+  /// Hosts on the server's waiting list that the user hasn't added or
+  /// dismissed yet. Kept in memory only, and empty while the vault is locked.
+  List<SuggestedHost> get suggestions {
+    if (_suggested.isEmpty) return const [];
+    final done = _settled;
+    return [for (final s in _suggested) if (!done.contains(s.id)) s];
+  }
+
+  /// Added or dismissed here, and not yet seen to be gone from the server.
+  Set<String> get _settled =>
+      ((_store.kvJson('suggestions_settled')['ids'] as List?) ?? const []).cast<String>().toSet();
+  void _setSettled(Set<String> ids) => ids.isEmpty
+      ? _store.kvSet('suggestions_settled', null)
+      : _store.kvSetJson('suggestions_settled', {'ids': ids.toList()}, notify: false);
+
+  /// The user added or dismissed this one. It disappears here at once, also
+  /// offline, and from the server now or with the next sync.
+  void settleSuggestion(String id) {
+    _setSettled({..._settled, id});
+    app.touch();
+    unawaited(_readSuggestions());
+  }
+
+  Future<void>? _reading;
+  bool _readAgain = false;
+
+  /// Reads the list, one read at a time. A call during a read makes it go
+  /// round once more, so what was just settled is passed on.
+  Future<void> _readSuggestions() {
+    if (_reading != null) {
+      _readAgain = true;
+      return _reading!;
+    }
+    return _reading = () async {
+      do {
+        _readAgain = false;
+        await _readSuggestionsOnce();
+      } while (_readAgain);
+    }()
+        .whenComplete(() => _reading = null);
+  }
+
+  Future<void> _readSuggestionsOnce() async {
+    final a = api;
+    // Part of syncing with a server; Drive has no such list.
+    if (a is! HttpSyncApi || !allowed) return;
+    try {
+      // Null: a server from before this feature.
+      final list = await a.suggestedHosts() ?? const <SuggestedHost>[];
+      if (!identical(api, a) || !app.unlocked) return;
+      final listed = {for (final s in list) s.id};
+      // An id is forgotten only once the server no longer lists it.
+      final settled = _settled, still = settled.intersection(listed);
+      if (still.length != settled.length) _setSettled(still);
+      _suggested = list;
+      app.touch();
+      for (final id in still) {
+        await a.settleSuggestion(id);
+      }
+    } catch (_) {
+      // Never in the way of syncing; the next sync tries again.
+    }
   }
 
   Future<void>? _starting;
@@ -511,6 +624,7 @@ class SyncService {
     engine = null;
     api = null;
     _drive = null;
+    _suggested = const [];
   }
 
   /// Pro turned on or off: start or stop the engine to match.
@@ -585,7 +699,7 @@ class SyncService {
       {bool allowInsecure = false, String? pin}) async {
     final problem = checkUrl(url, allowInsecure);
     if (problem != null) throw StateError(problem);
-    final client = (pin == null || pin.isEmpty) ? null : HttpSyncApi.pinnedClient(pin);
+    final client = _client(pin);
     try {
       await HttpSyncApi.requestEnrollmentCode(url, deviceName, _platform, client: client);
     } finally {
@@ -599,7 +713,7 @@ class SyncService {
       {String? syncKeyText, bool allowInsecure = false, String? pin}) async {
     final problem = checkUrl(url, allowInsecure);
     if (problem != null) throw StateError(problem);
-    final client = (pin == null || pin.isEmpty) ? null : HttpSyncApi.pinnedClient(pin);
+    final client = _client(pin);
     final e = await HttpSyncApi.enroll(url, code, deviceName, _platform, client: client);
     final probe = _api(url, e.token, pin);
     var first = false;
@@ -661,7 +775,7 @@ class SyncService {
       e = pending.enrollment;
     } else {
       await abandonJoin();
-      final client = (pin == null || pin.isEmpty) ? null : HttpSyncApi.pinnedClient(pin);
+      final client = _client(pin);
       e = await HttpSyncApi.enroll(url, code, deviceName, _platform, client: client);
     }
     final probe = _api(url, e.token, pin);

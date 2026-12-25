@@ -62,6 +62,7 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] Export a backup, erase the device, create a new vault, import the backup: everything returns.
 
 ## Sync
+- [ ] On the server run `sshsync suggest-host --name Test --address 192.0.2.1 --user me`. Within a minute, or after Sync now, both devices show "1 new host" with the full address. Dismiss on one: gone on both. Suggest again and Add: the host is there on both, with no saved password.
 - [ ] Telegram code: on device A enter only the server address, tap "Send code to Telegram"; the code arrives in Telegram naming the device; type it and Connect. A second tap within a minute still works; a fourth is refused as too many.
 - [ ] Connect device A to the server. Add device B by QR and once more by typing the three values.
 - [ ] Host added on A appears on B within about a minute, or at once with "Sync now".
