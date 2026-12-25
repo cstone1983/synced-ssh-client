@@ -186,6 +186,7 @@ void main() {
     directWorks = false;
     engine.fails = 'no_answer';
     await expectLater(vpn.dial('198.51.100.5', 22), throwsA(isA<SocketException>()));
+    expect(vpn.failed, isNull);
   });
 
   test('goes down when nothing uses it, and up again', () async {
@@ -325,9 +326,33 @@ void main() {
     await expectLater(wait, throwsA(isA<VpnFailure>().having((e) => e.trouble, 'trouble', VpnTrouble.noAnswer)));
     engine.started.single.now = const TunnelStatus();
     await expectLater(vpn.dial('198.51.100.5', 22), throwsA(isA<VpnFailure>()));
+    expect(vpn.failed, contains('does not answer'));
+    expect(vpn.on, isTrue);
     engine.fails = null;
     expect(await goesHome('198.51.100.5'), isTrue);
+    expect(vpn.failed, isNull);
     expect(engine.started.length, greaterThan(1));
+  });
+
+  test('a failure is no longer shown once at home, or after turning it off', () async {
+    save();
+    vpn.turnOn();
+    engine.fails = 'no_answer';
+    Future<void> fail() async {
+      away = true;
+      await expectLater(vpn.dial('198.51.100.5', 22), throwsA(isA<VpnFailure>()));
+      expect(vpn.failed, isNotNull);
+    }
+
+    await fail();
+    away = false;
+    expect(await goesHome('198.51.100.5'), isFalse);
+    expect(vpn.failed, isNull);
+    await fail();
+    vpn.turnOff();
+    expect(vpn.failed, isNull);
+    vpn.turnOn();
+    expect(vpn.failed, isNull);
   });
 
   test('offline: the name of home cannot be found', () async {

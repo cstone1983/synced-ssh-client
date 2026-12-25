@@ -1,7 +1,7 @@
 name: sshsync
 description: Personal SSH client with self-hosted, end-to-end encrypted sync.
 publish_to: none
-version: 0.3.0+1
+version: 0.3.1+1
 
 environment:
   sdk: ^3.14.0

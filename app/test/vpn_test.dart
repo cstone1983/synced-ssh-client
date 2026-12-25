@@ -1,5 +1,6 @@
 // The home VPN's screens: making a setup, the switch, and what is said when
 // another device takes over. The WireGuard part itself is a stand-in here.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,6 +14,7 @@ import 'package:sshsync/theme.dart';
 import 'package:sshsync/ui/dialogs.dart';
 import 'package:sshsync/ui/hosts.dart';
 import 'package:sshsync/ui/settings.dart';
+import 'package:sshsync/ui/shell.dart';
 import 'package:sshsync/ui/vpn.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
@@ -20,8 +22,9 @@ String key(String letter) => base64.encode(utf8.encode(letter * 32));
 
 class StandIn implements TunnelEngine {
   int made = 0;
+  final starting = Completer<Tunnel>();
   @override
-  Future<Tunnel> start(VpnConfig c, String endpoint, {required bool shared}) => throw UnimplementedError();
+  Future<Tunnel> start(VpnConfig c, String endpoint, {required bool shared}) => starting.future;
   @override
   ({String privateKey, String publicKey}) keys([String? p]) =>
       p != null ? (privateKey: p, publicKey: key('u')) : (privateKey: key('p'), publicKey: key('abcdefgh'[made++]));
@@ -172,6 +175,47 @@ void main() {
     expect(app.vpn.paused, isNull);
     expect(find.text('The home VPN is now in use on PC.'), findsNothing);
   });
+
+  for (final (what, size) in [('phone', const Size(360, 800)), ('wide window', const Size(1200, 800))]) {
+    testWidgets('the button over the hosts, $what', (tester) async {
+      await show(tester, const AppShell(), size: size);
+      // Nothing set up yet: it leads to where that is done.
+      await tap(tester, find.text('VPN off'));
+      expect(find.text('Make a key here'), findsOneWidget);
+      navKey.currentState!.pop();
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+
+      app.store.saveVpn(VpnConfig(
+          name: 'Home', endpoint: '203.0.113.9:1', serverKey: key('s'), publicKey: key('u'), privateKey: key('p'),
+          addresses: const ['192.0.2.2/32'], networks: const ['198.51.100.0/24']));
+      await tap(tester, find.text('VPN off'));
+      expect(app.vpn.on, isTrue);
+      expect(find.text('VPN on'), findsOneWidget);
+      await tap(tester, find.text('VPN on'));
+      expect(app.vpn.on, isFalse);
+      await tap(tester, find.text('VPN off'));
+
+      // A host at home is opened, and home can't be reached.
+      late Future<Object?> attempt;
+      await tester.runAsync(() async {
+        attempt = app.vpn.dial('198.51.100.5', 22).then<Object?>((_) => null, onError: (Object e) => e);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pump();
+      expect(find.text('VPN connecting'), findsOneWidget);
+      (app.vpn.engine as StandIn).starting.completeError('no');
+      await tester.runAsync(() => attempt);
+      await tester.pumpAndSettle();
+      expect(find.text('VPN failed'), findsOneWidget);
+
+      app.vpn.pauseForTests('In use on PC.');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('VPN paused'));
+      expect(app.vpn.paused, isNull);
+      expect(find.text('VPN on'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('settings has the switch, and without a setup it leads to one', (tester) async {
     await show(tester, const SettingsScreen(), size: const Size(400, 5000));

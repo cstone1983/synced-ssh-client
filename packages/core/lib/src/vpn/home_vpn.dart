@@ -176,6 +176,11 @@ class HomeVpn {
   String? get paused => _paused;
   String? _paused;
 
+  /// Why it could not connect the last time it was needed. It stays on and
+  /// tries again with the next connection. Null once one works.
+  String? get failed => on && _paused == null && !connecting ? _failed : null;
+  String? _failed;
+
   bool get up => _tunnel != null;
 
   /// The other end has answered since the tunnel came up.
@@ -205,7 +210,7 @@ class HomeVpn {
     store.kvSet('vpn_id', c.id);
     store.kvSet('vpn_on', '1');
     if (_running != null && _running!.id != c.id) _stop();
-    _paused = null;
+    _paused = _failed = null;
     _markUsed(c);
     _changed();
     return null;
@@ -213,7 +218,7 @@ class HomeVpn {
 
   void turnOff() {
     store.kvSet('vpn_on', null);
-    _paused = null;
+    _paused = _failed = null;
     _stop();
     _changed();
   }
@@ -282,7 +287,13 @@ class HomeVpn {
     StackTrace? trace;
     if (use == VpnUse.auto && !avoidDirect && await nearby(c)) {
       try {
-        return Dialed(await connect(host, port, nearbyWithin), unsure: true);
+        final direct = await connect(host, port, nearbyWithin);
+        // At home, where it is not needed.
+        if (_failed != null) {
+          _failed = null;
+          _changed();
+        }
+        return Dialed(direct, unsure: true);
       } catch (e, st) {
         before = e;
         trace = st;
@@ -295,6 +306,10 @@ class HomeVpn {
       // is the news.
       if (before != null && e.trouble == VpnTrouble.noAnswer) {
         Error.throwWithStackTrace(before, trace!);
+      }
+      if (e.trouble == VpnTrouble.noAnswer && on) {
+        _failed = e.message;
+        _changed();
       }
       rethrow;
     }
@@ -347,8 +362,9 @@ class HomeVpn {
     final t = await _up(c);
     try {
       final s = await t.dial(host, port);
-      if (identical(t, _tunnel) && !_connected) {
+      if (identical(t, _tunnel) && (!_connected || _failed != null)) {
         _connected = true;
+        _failed = null;
         _changed();
       }
       return s;
@@ -388,6 +404,7 @@ class HomeVpn {
 
   Future<Tunnel> _start(VpnConfig c) async {
     _stop();
+    _failed = null;
     _changed();
     final String endpoint;
     try {
@@ -401,8 +418,8 @@ class HomeVpn {
     try {
       t = await engine.start(c, endpoint, shared: _wasShared);
     } catch (_) {
-      throw const VpnFailure(VpnTrouble.off,
-          'The home VPN could not start. Check its setup in Settings.');
+      _failed = 'The home VPN could not start. Check its setup in Settings.';
+      throw VpnFailure(VpnTrouble.off, _failed!);
     }
     // Turned off, or another setup picked, while it started.
     if (_usable?.id != c.id) {

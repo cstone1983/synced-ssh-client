@@ -15,6 +15,7 @@ import 'dialogs.dart';
 (IconData, String, String) describeVpn(HomeVpn vpn) {
   if (vpn.paused != null) return (Icons.pause_circle_outline, 'Paused', vpn.paused!);
   if (!vpn.on) return (Icons.vpn_lock_outlined, 'Off', 'Hosts at home are out of reach when you are away.');
+  if (vpn.failed != null) return (Icons.error_outline, 'Not connected', vpn.failed!);
   if (vpn.connected) return (Icons.vpn_lock, 'Connected', 'Only connections from this app go through it.');
   if (vpn.connecting) return (Icons.vpn_lock_outlined, 'Connecting…', 'Waiting for your home network to answer.');
   return (Icons.vpn_lock_outlined, 'On', 'Connects by itself when you are away and open a host at home.');
@@ -34,8 +35,63 @@ class VpnSwitch extends StatelessWidget {
         listenable: App.i,
         builder: (context, _) => Switch(
           value: App.i.vpn.on && App.i.vpn.paused == null,
-          onChanged: (v) => v ? turnOnVpn(context) : App.i.vpn.turnOff(),
+          onChanged: (v) => v ? turnOnVpn(context) : turnOffVpn(context),
         ),
+      );
+}
+
+/// Turns it off, after asking when open sessions would end with it.
+Future<void> turnOffVpn(BuildContext context) async {
+  final n = App.i.sessions.sessions.where((s) => s.viaVpn && s.state == SessionState.connected).length;
+  if (n > 0 &&
+      !await confirm(context, 'Turn off the home VPN?',
+          n == 1 ? 'An open session goes through it and will disconnect.' : '$n open sessions go through it and will disconnect.',
+          action: 'Turn off')) {
+    return;
+  }
+  App.i.vpn.turnOff();
+}
+
+/// The switch as a button for the top of the hosts, with the state in words.
+class VpnButton extends StatelessWidget {
+  const VpnButton({super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: App.i,
+        builder: (context, _) {
+          final scheme = Theme.of(context).colorScheme;
+          final vpn = App.i.vpn;
+          final on = vpn.on && vpn.paused == null;
+          final (icon, label, color) = switch (vpn) {
+            _ when !vpn.on => (Icons.vpn_lock_outlined, 'VPN off', scheme.onSurfaceVariant),
+            _ when vpn.paused != null => (Icons.pause_circle_outline, 'VPN paused', scheme.tertiary),
+            _ when vpn.failed != null => (Icons.error_outline, 'VPN failed', scheme.error),
+            _ when vpn.connected => (Icons.vpn_lock, 'VPN connected', scheme.primary),
+            _ when vpn.connecting => (null, 'VPN connecting', scheme.primary),
+            _ => (Icons.check_circle_outline, 'VPN on', scheme.primary),
+          };
+          return MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.4,
+            child: Semantics(
+              toggled: on,
+              child: Tooltip(
+                message: '${describeVpn(vpn).$3}\nTap to turn it ${on ? 'off' : 'on'}.',
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: color,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    side: BorderSide(color: on ? color : scheme.outlineVariant),
+                  ),
+                  icon: icon == null
+                      ? SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2, color: color))
+                      : Icon(icon, size: 18),
+                  label: Text(label),
+                  onPressed: () => on ? turnOffVpn(context) : turnOnVpn(context),
+                ),
+              ),
+            ),
+          );
+        },
       );
 }
 

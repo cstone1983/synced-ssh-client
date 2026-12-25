@@ -118,6 +118,9 @@ Future<void> vpnChecks() async {
     check(s.viaVpn, 'it did not go through the VPN');
     await says(s, 'echo ONE-\$((40+2))', 'ONE-42');
     await says(s, r'seq 1 20000 | md5sum; echo TWO-$((40+3))', 'TWO-43');
+    await nav('Hosts');
+    await waitFor(find.text('VPN connected'));
+    await shot('vpn button connected');
     await nav('Sessions');
     await shot('session through the vpn');
     check(app.vpn.connected, 'the VPN does not say it is connected');
@@ -145,7 +148,11 @@ Future<void> vpnChecks() async {
   }, needs: ready);
 
   await step(area, 'Turned off, home is out of reach', () async {
-    app.vpn.turnOff();
+    await nav('Hosts');
+    await shot('vpn button on');
+    await tap(find.text('VPN on'));
+    await waitFor(find.text('VPN off'));
+    check(!app.vpn.on, 'the button did not turn it off');
     final s = app.connect(app.hosts.first);
     await waitUntil(() => s.state == SessionState.disconnected, 'the attempt to fail', timeout: const Duration(seconds: 40));
     check((s.error ?? '').contains('Could not reach'), '${s.error}');
@@ -160,6 +167,9 @@ Future<void> vpnChecks() async {
     await waitUntil(() => s.state == SessionState.disconnected, 'the attempt to fail', timeout: const Duration(seconds: 40));
     check((s.error ?? '').contains('home VPN does not answer'), '${s.error}');
     app.sessions.closeAll();
+    await nav('Hosts');
+    await waitFor(find.text('VPN failed'));
+    await shot('vpn button failed');
   }, needs: ready);
 
   await step(area, 'Import a configuration the router made', () async {

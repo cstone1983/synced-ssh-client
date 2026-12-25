@@ -81,6 +81,7 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] "Import a configuration" with a file, a QR code and the clipboard, each made by the router.
 - [ ] Phone on mobile data, open a host at home by address: it connects, and the tab shows the VPN icon. No key icon in Android's status bar.
 - [ ] The same host by its name at home, with the router as DNS server in the setup.
+- [ ] The button in the header of the hosts page: tap it on and off; with a session open through the VPN it asks first.
 - [ ] On the home Wi-Fi: it connects directly, without the VPN icon.
 - [ ] Another app on mobile data (a browser) can't open an address at home.
 - [ ] Session open through the VPN, switch from mobile data to another Wi-Fi and back: the session goes on, or reconnects by itself.
