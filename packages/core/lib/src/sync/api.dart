@@ -206,7 +206,7 @@ class HttpSyncApi implements SyncApi {
       this.saveTokens,
       this.timeout = const Duration(seconds: 20)})
       : base = Uri.parse(baseUrl.trim().replaceAll(RegExp(r'/+$'), '')),
-        _http = client ?? http.Client();
+        _http = client ?? IOClient(_httpClient());
 
   /// 256 random bits, URL-safe base64 without padding (43 characters), the
   /// same shape as the server's own tokens.
@@ -227,11 +227,17 @@ class HttpSyncApi implements SyncApi {
     await saveTokens?.call(t, null);
   }
 
+  /// Lets go of an idle connection before the server does (uvicorn: after 5
+  /// seconds). Reusing one just as the server closes it fails, and the app
+  /// would say "Offline" until its next try.
+  static HttpClient _httpClient() =>
+      HttpClient()..idleTimeout = const Duration(seconds: 3);
+
   /// An HTTP client that additionally trusts one certificate, identified by
   /// its SHA-256 fingerprint (hex), for self-signed homelab servers.
   static http.Client pinnedClient(String sha256Hex) {
     final want = sha256Hex.toLowerCase().replaceAll(RegExp('[^0-9a-f]'), '');
-    final inner = HttpClient()
+    final inner = _httpClient()
       ..badCertificateCallback = (cert, host, port) {
         final got = SHA256Digest()
             .process(Uint8List.fromList(cert.der))
