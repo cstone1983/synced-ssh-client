@@ -194,8 +194,9 @@ class _CredentialEditorState extends State<CredentialEditor> {
           authOrder: AuthOrder.passwordOnly,
           password: base.password,
           legacyAlgorithms: base.legacyAlgorithms,
-          jump: base.jump);
-      final conn = await sshConnect(spec, app.sessions.knownHosts, app.sessions.prompts);
+          jump: base.jump,
+          vpn: base.vpn);
+      final conn = await sshConnect(spec, app.sessions.knownHosts, app.sessions.prompts, dial: app.vpn.dial);
       try {
         await installPublicKey(conn.client, publicKey!);
       } finally {
@@ -211,9 +212,11 @@ class _CredentialEditorState extends State<CredentialEditor> {
               authOrder: AuthOrder.keyOnly,
               privateKeyPem: privateKey,
               legacyAlgorithms: base.legacyAlgorithms,
-              jump: base.jump),
+              jump: base.jump,
+              vpn: base.vpn),
           app.sessions.knownHosts,
-          app.sessions.prompts);
+          app.sessions.prompts,
+          dial: app.vpn.dial);
       check.close();
       if (!mounted) return;
       if (await confirm(context, 'Key installed', 'Logging in to ${base.label} with the key works. Switch this host to "Key only"?',

@@ -10,6 +10,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  homevpn:
+    path: ../packages/homevpn
   sshsync_core:
     path: ../packages/core
   dartssh2: ^4.1.0

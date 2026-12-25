@@ -7,6 +7,7 @@ import 'package:dartssh2/dartssh2.dart';
 
 import '../store/schema.dart';
 import '../store/store.dart';
+import '../vpn/home_vpn.dart';
 
 // ---------------------------------------------------------------- specs
 
@@ -53,6 +54,10 @@ class ConnectSpec {
   final bool legacyAlgorithms;
   final ConnectSpec? jump;
 
+  /// Whether to go through the home VPN. Behind a jump host it is that one's
+  /// setting that counts.
+  final VpnUse vpn;
+
   /// Set on a jump host that can't be used, such as one that was deleted.
   /// Connecting fails with this text instead of quietly going direct.
   final String? problem;
@@ -68,6 +73,7 @@ class ConnectSpec {
     this.keepaliveSeconds = 30,
     this.legacyAlgorithms = false,
     this.jump,
+    this.vpn = VpnUse.auto,
     this.problem,
   });
 
@@ -81,6 +87,7 @@ class ConnectSpec {
         privateKeyPem = null,
         keepaliveSeconds = 0,
         legacyAlgorithms = false,
+        vpn = VpnUse.auto,
         jump = null;
 
   /// Builds a spec from a saved host, following its credential and jump
@@ -118,6 +125,7 @@ class ConnectSpec {
       keepaliveSeconds: ka > 0 ? ka : defaultKeepalive,
       legacyAlgorithms: host.flag('legacy_algorithms'),
       jump: jump,
+      vpn: VpnUse.parse(host.get<String>('vpn')),
     );
   }
 }
@@ -249,7 +257,10 @@ class SshFailure implements Exception {
 class SshConnection {
   final SSHClient client;
   final SshConnection? via;
-  SshConnection(this.client, this.via);
+
+  /// The first hop goes through the home VPN.
+  final bool viaVpn;
+  SshConnection(this.client, this.via, {this.viaVpn = false});
 
   Future<void> get done => client.done;
 
@@ -349,21 +360,43 @@ _Asks _whatIsAsked(String prompt) {
   return t.contains('password') ? _Asks.password : _Asks.unclear;
 }
 
+/// The machine at a home address isn't the one whose key is trusted, and the
+/// connection didn't come through the VPN: another network may use the same
+/// addresses. Nothing was sent to it.
+class _MaybeElsewhere implements Exception {}
+
 /// Opens an authenticated connection, through the jump host if one is set.
-/// Host keys are verified on every hop. Throws [SshFailure].
+/// Host keys are verified on every hop. Throws [SshFailure]. [dial] opens
+/// the first connection, through the home VPN where needed; without it that
+/// is always direct.
 Future<SshConnection> sshConnect(
     ConnectSpec spec, KnownHosts known, SshPrompts prompts,
-    {ConnectAbort? abort, ConnectLimits limits = const ConnectLimits()}) async {
+    {ConnectAbort? abort,
+    ConnectLimits limits = const ConnectLimits(),
+    Dial? dial}) async {
   final problem = spec.problem;
   if (problem != null) throw SshFailure(SshFailureKind.other, problem);
   final stop = abort ?? ConnectAbort();
   // The SSH library offers a password once per connection. If it is refused
   // and passwords are allowed, ask for another and connect again.
   String? override;
+  // After reaching what may be another network's machine: first try only the
+  // VPN, and if that doesn't work, ask about the key after all.
+  var elsewhere = false, askAnyway = false;
   for (var attempt = 0;; attempt++) {
     try {
       return await _connectOnce(
-          spec, known, prompts, override, attempt > 0, stop, limits);
+          spec, known, prompts, override, attempt > 0, stop, limits, dial,
+          avoidDirect: elsewhere && !askAnyway, askAnyway: askAnyway);
+    } on _MaybeElsewhere {
+      stop._check();
+      elsewhere = true;
+      attempt--;
+    } on _NoVpn catch (e) {
+      stop._check();
+      if (!elsewhere || askAnyway) throw e.failure;
+      askAnyway = true;
+      attempt--;
     } on SshFailure catch (e) {
       stop._check();
       if (!e.passwordRefused || attempt >= 2) rethrow;
@@ -376,6 +409,12 @@ Future<SshConnection> sshConnect(
   }
 }
 
+/// The home VPN was needed and didn't work.
+class _NoVpn implements Exception {
+  final SshFailure failure;
+  _NoVpn(this.failure);
+}
+
 Future<SshConnection> _connectOnce(
     ConnectSpec spec,
     KnownHosts known,
@@ -383,15 +422,20 @@ Future<SshConnection> _connectOnce(
     String? passwordOverride,
     bool isRetry,
     ConnectAbort abort,
-    ConnectLimits limits) async {
+    ConnectLimits limits,
+    Dial? dial,
+    {bool avoidDirect = false,
+    bool askAnyway = false}) async {
   final jump = spec.jump;
+  var viaVpn = false, unsure = false;
   SshConnection? via;
   SSHSocket? socket;
   try {
     if (jump != null) {
       try {
         via = await sshConnect(jump, known, prompts,
-            abort: abort, limits: limits);
+            abort: abort, limits: limits, dial: dial);
+        viaVpn = via.viaVpn;
       } on SshFailure catch (e) {
         // Said to be about the jump host, and never answered with the
         // password of the host behind it.
@@ -409,8 +453,22 @@ Future<SshConnection> _connectOnce(
       }
     } else {
       try {
-        socket = await SSHSocket.connect(spec.host, spec.port,
-            timeout: const Duration(seconds: 15));
+        if (dial == null) {
+          socket = await SSHSocket.connect(spec.host, spec.port,
+              timeout: const Duration(seconds: 15));
+        } else {
+          final d = await dial(spec.host, spec.port,
+              use: spec.vpn, avoidDirect: avoidDirect);
+          socket = SocketForSsh(d.socket);
+          viaVpn = d.viaVpn;
+          unsure = d.unsure;
+        }
+      } on VpnFailure catch (e) {
+        abort._check();
+        // Trying again by itself only helps where nobody has to act first.
+        final waits = e.trouble == VpnTrouble.off || e.trouble == VpnTrouble.paused;
+        throw _NoVpn(SshFailure(
+            waits ? SshFailureKind.other : SshFailureKind.unreachable, e.message));
       } catch (e) {
         abort._check();
         throw SshFailure(SshFailureKind.unreachable,
@@ -439,6 +497,7 @@ Future<SshConnection> _connectOnce(
     }
 
     String? hostKeyProblem;
+    var maybeElsewhere = false;
     var cancelled = false;
     String? typedPassword;
     var passwordAsked = false;
@@ -508,6 +567,10 @@ Future<SshConnection> _connectOnce(
             : trusted.firstWhere(
                 (r) => KnownHosts.keyFamily(r.str('key_type')) == family,
                 orElse: () => trusted.first);
+        if (previous != null && unsure && !askAnyway) {
+          maybeElsewhere = true;
+          return false;
+        }
         final ok = await ask(() => prompts.confirmHostKey(HostKeyQuestion(
             spec.host,
             spec.port,
@@ -570,6 +633,7 @@ Future<SshConnection> _connectOnce(
       client.close();
       abort._check();
       if (e is SshFailure) rethrow;
+      if (maybeElsewhere) throw _MaybeElsewhere();
       if (hostKeyProblem != null) {
         throw SshFailure(SshFailureKind.hostKey, hostKeyProblem!);
       }
@@ -595,7 +659,7 @@ Future<SshConnection> _connectOnce(
       silence?.cancel();
       if (!stopped.isCompleted) stopped.complete();
     }
-    return SshConnection(client, via);
+    return SshConnection(client, via, viaVpn: viaVpn);
   } catch (_) {
     socket?.destroy();
     via?.close();
@@ -786,6 +850,9 @@ class TerminalSession {
   List<ForwardStatus> get forwards => _forwards?.statuses ?? const [];
   SSHClient? get client => _conn?.client;
 
+  /// Connected through the home VPN.
+  bool get viaVpn => _conn?.viaVpn ?? false;
+
   void _emit(String s) {
     final f = _onData;
     if (f != null) {
@@ -822,7 +889,7 @@ class TerminalSession {
     _mgr._changed();
     try {
       final conn = await sshConnect(spec, _mgr.knownHosts, _mgr.prompts,
-          abort: attempt, limits: _mgr.limits);
+          abort: attempt, limits: _mgr.limits, dial: _mgr.dial);
       if (!current()) {
         conn.close();
         return;
@@ -954,6 +1021,9 @@ class SessionManager {
   final KnownHosts knownHosts;
   final ConnectLimits limits;
   SshPrompts prompts;
+
+  /// Opens connections, through the home VPN where needed. Null: directly.
+  Dial? dial;
   final sessions = <TerminalSession>[];
   final _changes = StreamController<void>.broadcast();
   int _next = 1;

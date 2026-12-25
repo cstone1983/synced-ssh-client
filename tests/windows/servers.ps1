@@ -47,6 +47,14 @@ if (-not (Test-NetConnection 127.0.0.1 -Port 22).TcpTestSucceeded) { throw 'sshd
 ssh -V
 ssh-keyscan -T 10 127.0.0.1
 
+# The home network at the far end of the VPN, with this machine's SSH server.
+Push-Location (Join-Path $env:GITHUB_WORKSPACE 'packages\homevpn\go')
+go build -o "$data\testhome.exe" ./testhome
+if ($LASTEXITCODE -ne 0) { throw 'testhome did not build' }
+Pop-Location
+Start-Process cmd -WindowStyle Hidden -ArgumentList ('/c "' +
+  "`"$data\testhome.exe`" -udp 51820 -control 127.0.0.1:9200 -map 22=127.0.0.1:22 > `"$data\testhome.log`" 2>&1" + '"')
+
 # Log in once with a stock ssh client, so a failure later is the app's.
 $ask = Join-Path $env:RUNNER_TEMP 'askpass.sh'
 "#!/bin/sh`necho 'Harbor-Gull-7!'`n" | Set-Content $ask -NoNewline

@@ -47,6 +47,7 @@ run_suite() {  # name, test file, extra flutter args...
 }
 
 run_suite main integration_test/deep_dive_test.dart
+run_suite vpn integration_test/vpn_test.dart
 run_suite pro integration_test/pro_gating_test.dart --dart-define=STORE=play --dart-define=PRO_ENFORCE=true
 
 curl -s http://127.0.0.1:9100/log > "$OUT/control-requests.json" || true

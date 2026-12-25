@@ -17,7 +17,7 @@ here = Path(__file__).resolve().parent
 out = Path(sys.argv[1]) if len(sys.argv) > 1 else here / "out"
 reports = out / "reports"
 known = json.loads((here / "known_issues.json").read_text()).get("issues", {})
-SUITES = {"main": "Deep dive (sideloaded build)", "pro": "Pro gating (Play build)"}
+SUITES = {"main": "Deep dive (sideloaded build)", "vpn": "Home VPN (sideloaded build)", "pro": "Pro gating (Play build)"}
 
 lines: list[str] = ["# Android emulator deep dive", ""]
 problems: list[str] = []

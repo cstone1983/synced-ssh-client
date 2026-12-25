@@ -5,6 +5,7 @@
 #   sshsync-test  the real sync server from server/, HTTPS on :8443 with a
 #                 self-signed certificate (Android allows HTTPS only)
 #   control.py    :9100, see control.py
+#   testhome      the far end of the home VPN: UDP :51820, control :9200
 # Writes $OUT/env with SYNC_PIN, the certificate's SHA-256 for the app.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -59,6 +60,12 @@ curl -sk https://127.0.0.1:8443/healthz
 curl -s http://127.0.0.1:9100/health
 nc -z 127.0.0.1 2222
 curl -sf http://127.0.0.1:9100/bootstrap-code >/dev/null || { docker logs sshsync-test; exit 1; }
+
+# The home network at the far end of the VPN, with the SSH server in it.
+(cd "$repo/packages/homevpn/go" && go build -o "$OUT/testhome" ./testhome)
+pkill -f "$OUT/testhome" 2>/dev/null || true
+nohup "$OUT/testhome" -udp 51820 -control 127.0.0.1:9200 -map 22=127.0.0.1:2222 > "$OUT/testhome.log" 2>&1 &
+curl -s --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:9200/info
 
 echo "SYNC_PIN=$pin" > "$OUT/env"
 echo "Servers up. Sync certificate SHA-256: $pin"

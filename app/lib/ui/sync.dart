@@ -19,6 +19,7 @@ const _typeNames = {
   'known_host': 'Trusted host key',
   'setting': 'Setting',
   'conflict': 'Conflict note',
+  'vpn': 'VPN setup',
 };
 
 class SyncScreen extends StatefulWidget {

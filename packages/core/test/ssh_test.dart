@@ -561,6 +561,54 @@ AllowUsers $user
     expect(prompts.labels.toSet(), {'bastion'});
   });
 
+  group('a home address on another network', () {
+    /// Direct connections and the VPN both end at the one sshd here; what
+    /// differs is which key is trusted.
+    Dial dial(List<String> log, {bool vpnWorks = true, void Function()? beforeVpn}) =>
+        (host, p, {use = VpnUse.auto, avoidDirect = false}) async {
+          if (!avoidDirect) {
+            log.add('direct');
+            return Dialed(await Socket.connect(host, p), unsure: true);
+          }
+          log.add('vpn');
+          if (!vpnWorks) throw const VpnFailure(VpnTrouble.noAnswer, 'The home VPN does not answer.');
+          beforeVpn?.call();
+          return Dialed(await Socket.connect(host, p), viaVpn: true);
+        };
+
+    test('the trusted machine there: direct, and no questions', () async {
+      final log = <String>[];
+      final conn = await sshConnect(spec(), mgr.knownHosts, prompts, dial: dial(log));
+      conn.close();
+      expect((log, conn.viaVpn), (['direct'], false));
+    });
+
+    test('another machine there: nothing is asked or sent, and the VPN is used', () async {
+      final right = fingerprintOf('ed25519');
+      mgr.knownHosts.trust('127.0.0.1', port, 'ssh-ed25519', 'SHA256:another');
+      prompts.hostKeyQuestions.clear();
+      final log = <String>[];
+      final conn = await sshConnect(spec(), mgr.knownHosts, prompts,
+          dial: dial(log, beforeVpn: () => mgr.knownHosts.trust('127.0.0.1', port, 'ssh-ed25519', right)));
+      conn.close();
+      expect((log, conn.viaVpn), (['direct', 'vpn'], true));
+      expect(prompts.hostKeyQuestions, isEmpty);
+    });
+
+    test('a key that really changed is still asked about', () async {
+      for (final vpnWorks in [true, false]) {
+        mgr.knownHosts.trust('127.0.0.1', port, 'ssh-ed25519', 'SHA256:another');
+        prompts.hostKeyQuestions.clear();
+        prompts.acceptHostKey = false;
+        final log = <String>[];
+        await expectLater(sshConnect(spec(), mgr.knownHosts, prompts, dial: dial(log, vpnWorks: vpnWorks)),
+            throwsA(isA<SshFailure>().having((e) => e.kind, 'kind', SshFailureKind.hostKey)));
+        expect(prompts.hostKeyQuestions.single.changed, isTrue);
+        expect(log, vpnWorks ? ['direct', 'vpn'] : ['direct', 'vpn', 'direct']);
+      }
+    });
+  });
+
   test('local, remote and dynamic forwards', () async {
     final echo = await ServerSocket.bind('127.0.0.1', 0);
     echo.listen((s) => s.listen((d) => s.add(utf8.encode('echo:${utf8.decode(d)}'))));
