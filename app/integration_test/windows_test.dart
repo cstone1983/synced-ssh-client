@@ -204,6 +204,9 @@ void main() {
 
     await step('Create a vault', () async {
       await see(find.text('Create your vault'));
+      // This runs as version 0.0.1, so the newest release would be offered
+      // right after the unlock, over whatever the test does then.
+      app.setSetting('update_check', false);
       await shot('onboarding');
       await enter('Master passphrase', master);
       await enter('Repeat passphrase', master);
