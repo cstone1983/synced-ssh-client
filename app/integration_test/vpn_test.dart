@@ -72,6 +72,9 @@ Future<void> vpnChecks() async {
 
   await step(area, 'Create a vault', () async {
     info = await home('/info');
+    // Otherwise the first session brings up Android's question, and an app
+    // behind it can't read the clipboard.
+    await adbShell('pm grant dev.sshsync.sshsync.dev android.permission.POST_NOTIFICATIONS');
     await waitFor(find.text('Create your vault'), timeout: const Duration(seconds: 60));
     await enterField('Master passphrase', pass);
     await enterField('Repeat passphrase', pass);
