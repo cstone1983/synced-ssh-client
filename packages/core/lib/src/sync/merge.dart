@@ -149,7 +149,13 @@ MergeResult mergeRecords(
       state, conflicts, !_same(state, remote), !_same(state, local));
 }
 
+/// An empty field may be there as null or not at all: the store leaves empty
+/// secrets out. Setting or clearing a field gives it a new clock, so with the
+/// same clocks this can't hide a change.
 bool _same(RecState a, RecState b) =>
     a.deleted == b.deleted &&
     deepEquals(a.clocks, b.clocks) &&
-    deepEquals(a.fields, b.fields);
+    deepEquals(_filled(a.fields), _filled(b.fields));
+
+Map<String, dynamic> _filled(Map<String, dynamic> fields) =>
+    {for (final e in fields.entries) if (e.value != null) e.key: e.value};

@@ -179,6 +179,31 @@ void main() {
     expect(a.store.pendingSummary().single.fields, ['port']);
   });
 
+  test('a login without a password is sent once, and password changes still arrive', () async {
+    final a = device('a'), b = device('b');
+    final id = a.store.put(RecordType.credential, {'label': 'nas', 'private_key': 'k', 'password': null});
+    await a.sync();
+    final seq = a.store.syncRow(id)!.serverSeq;
+    for (final d in [a, b, a, b, a]) {
+      await d.sync();
+      expect(d.store.syncRow(id)!.serverSeq, seq, reason: 'sent again though nothing changed');
+    }
+
+    b.store.update(id, {'password': 'new'});
+    await b.sync();
+    await a.sync();
+    expect(a.store.get(id)!.get<String>('password'), 'new');
+    a.store.update(id, {'password': null});
+    await a.sync();
+    await b.sync();
+    expect(b.store.get(id)!.get<String>('password'), isNull);
+    expect(b.store.get(id)!.str('private_key'), 'k');
+    final cleared = a.store.syncRow(id)!.serverSeq;
+    await a.sync();
+    await b.sync();
+    expect(b.store.syncRow(id)!.serverSeq, cleared);
+  });
+
   test('delete vs edit across devices: deleted everywhere, edit restorable', () async {
     final a = device('a'), b = device('b');
     final id = a.store.put('host', {'nickname': 'n', 'port': 22});

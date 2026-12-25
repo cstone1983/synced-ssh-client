@@ -31,23 +31,51 @@ class SyncScreen extends StatefulWidget {
 class _SyncScreenState extends State<SyncScreen> {
   Future<List<DeviceInfo>>? devices;
 
+  /// The list on screen is a failure.
+  bool _devicesFailed = false;
+
+  /// The last sync that worked, as far as this screen has looked.
+  int? _seenSync;
+
   App get app => App.i;
   SyncService get sync => app.sync;
 
   void _loadDevices() {
     if (sync.api == null) return;
+    // The list shows a failure itself, if it is still on screen by then.
+    final list = sync.api!.devices();
+    _devicesFailed = false;
+    list.then<void>((_) {}, onError: (Object _) {
+      if (identical(devices, list)) _devicesFailed = true;
+    });
     // A block body: setState must not be handed a closure that returns
     // the Future, or the list is never redrawn.
     setState(() {
-      // The list shows a failure itself, if it is still on screen by then.
-      devices = sync.api!.devices()..ignore();
+      devices = list;
     });
+  }
+
+  /// This screen lives as long as the vault is open, so a list that failed
+  /// is asked for again once a sync shows that the server can be reached.
+  void _retryDevices() {
+    final st = sync.status;
+    if (!app.unlocked || st?.phase != SyncPhase.idle || st!.lastSuccessMs == _seenSync) return;
+    _seenSync = st.lastSuccessMs;
+    if (devices == null || _devicesFailed) _loadDevices();
   }
 
   @override
   void initState() {
     super.initState();
+    _seenSync = sync.status?.lastSuccessMs;
     _loadDevices();
+    app.addListener(_retryDevices);
+  }
+
+  @override
+  void dispose() {
+    app.removeListener(_retryDevices);
+    super.dispose();
   }
 
   String _recordName(String id) {

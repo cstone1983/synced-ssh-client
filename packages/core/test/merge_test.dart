@@ -56,6 +56,29 @@ void main() {
       expect(m.changedLocal, isFalse);
     });
 
+    test('an empty field left out is the same as null, unless its clock differs', () {
+      final clocks = {'name': ck(1, 'a'), 'password': ck(1, 'a')};
+      final l = RecState('r', 'credential', {'name': 'x'}, clocks);
+      final m = mergeRecords(l, RecState('r', 'credential', {'name': 'x'}, clocks), clocks);
+      expect(m.needsPush, isFalse);
+      expect(m.changedLocal, isFalse);
+
+      // Set on the other device: taken over. Set here: sent.
+      final set = RecState('r', 'credential', {'name': 'x', 'password': 'p'}, {...clocks, 'password': ck(2, 'b')});
+      final theirs = mergeRecords(l, set, clocks);
+      expect(theirs.state.fields['password'], 'p');
+      expect(theirs.changedLocal, isTrue);
+      final ours = mergeRecords(set, l, clocks);
+      expect(ours.state.fields['password'], 'p');
+      expect(ours.needsPush, isTrue);
+
+      // Cleared here after that: sent too.
+      final cleared = RecState('r', 'credential', {'name': 'x'}, {...clocks, 'password': ck(3, 'a')});
+      final gone = mergeRecords(cleared, set, set.clocks);
+      expect(gone.state.fields['password'], isNull);
+      expect(gone.needsPush, isTrue);
+    });
+
     test('only remote changed: take remote, no conflict', () {
       final l = rec({'name': ('x', ck(1, 'a')), 'port': (22, ck(1, 'a'))});
       final r = rec({'name': ('y', ck(5, 'b')), 'port': (22, ck(1, 'a'))});

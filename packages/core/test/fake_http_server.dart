@@ -99,6 +99,21 @@ class FakeHttpServer {
         final n = suggested.length;
         suggested.removeWhere((h) => path.endsWith('/${h['id']}'));
         return _json({'removed': suggested.length < n});
+      case ('GET', '/v1/devices'):
+        return _json({
+          'devices': [
+            for (final d in devices)
+              {
+                'id': d,
+                'name': 'name of $d',
+                'platform': 'android',
+                'created_at': 1798000000000,
+                'last_seen_at': 1798000000000,
+                'revoked': store.revoked.contains(d),
+                'current': d == token,
+              }
+          ]
+        });
       case ('DELETE', _) when path.startsWith('/v1/devices/'):
         await api.revokeDevice(path.split('/').last);
         return _json({'revoked': true});
