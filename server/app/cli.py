@@ -11,7 +11,7 @@ import sys
 import uuid
 
 from .config import Settings
-from .db import Database
+from .db import Database, SuggestedHost
 from .main import print_enrollment_code
 from .security import create_enrollment_code
 from .suggestions import SuggestionError, add_suggestion, address, remove_suggestion, waiting
@@ -24,11 +24,15 @@ def _enroll_code(db: Database, settings: Settings, _: argparse.Namespace) -> int
     return 0
 
 
+def _login(row: SuggestedHost) -> str:
+    return f'  login "{row.login}"' if row.login else ""
+
+
 def _suggest_host(db: Database, _: Settings, args: argparse.Namespace) -> int:
     with db.tx() as s:
-        row, added = add_suggestion(s, args.name, args.address, args.port, args.user)
+        row, added = add_suggestion(s, args.name, args.address, args.port, args.user, args.login)
     state = "Waiting in the app" if added else "Already waiting"
-    print(f"{state}: {row.name}  {address(row)}  id={row.id}")
+    print(f"{state}: {row.name}  {address(row)}{_login(row)}  id={row.id}")
     return 0
 
 
@@ -36,7 +40,7 @@ def _suggested_hosts(db: Database, _: Settings, args: argparse.Namespace) -> int
     with db.tx() as s:
         rows = waiting(s)
     for row in rows:
-        print(f"{row.id}  {address(row)}  {row.name}")
+        print(f"{row.id}  {address(row)}  {row.name}{_login(row)}")
     if not rows:
         print("No hosts are waiting.")
     return 0
@@ -63,6 +67,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--address", required=True, help="host name or IP address")
     p.add_argument("--port", type=int, default=22)
     p.add_argument("--user", default="", help="username, if known")
+    p.add_argument(
+        "--login",
+        default="",
+        help="name of a login saved in the app (never a password); the app picks it if it has exactly one by that name",
+    )
     p.set_defaults(run=_suggest_host)
     p = sub.add_parser("suggested-hosts", help="list the hosts still waiting")
     p.set_defaults(run=_suggested_hosts)

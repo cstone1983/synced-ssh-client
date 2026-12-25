@@ -1,11 +1,16 @@
 import 'dart:io';
 
-/// A host on the sync server's waiting list: a name, an address and a
-/// username that someone with access to the server put there. It is not part
+/// A host on the sync server's waiting list: a name, an address, a username
+/// and perhaps the name of a saved login, that someone with access to the server put there. It is not part
 /// of the vault and not encrypted, so nothing in it is trusted: it is only
 /// ever shown, and saved when the user says so.
 class SuggestedHost {
   final String id, name, hostname, username;
+
+  /// What the user calls the saved login to go with it; empty if none was
+  /// given. Only a name: which login that is, if any, is found on this device
+  /// and never told to the server.
+  final String login;
   final int port, createdAt;
   const SuggestedHost(
       {required this.id,
@@ -13,6 +18,7 @@ class SuggestedHost {
       required this.hostname,
       required this.port,
       required this.username,
+      this.login = '',
       required this.createdAt});
 
   /// The most the app shows, whatever the server sends.
@@ -35,7 +41,7 @@ class SuggestedHost {
     if (json is! Map) return null;
     final id = json['id'], name = json['name'], hostname = json['hostname'];
     final port = json['port'], username = json['username'] ?? '';
-    final createdAt = json['created_at'];
+    final login = json['login'] ?? '', createdAt = json['created_at'];
     if (id is! String || !_id.hasMatch(id)) return null;
     if (name is! String ||
         name.trim().isEmpty ||
@@ -52,12 +58,16 @@ class SuggestedHost {
         (username.isNotEmpty && !_user.hasMatch(username))) {
       return null;
     }
+    if (login is! String || login.length > 128 || _hidden.hasMatch(login)) {
+      return null;
+    }
     return SuggestedHost(
         id: id,
         name: name.trim(),
         hostname: hostname,
         port: port,
         username: username,
+        login: login.trim(),
         createdAt: createdAt is int ? createdAt : 0);
   }
 
@@ -66,8 +76,11 @@ class SuggestedHost {
       !s.contains('%') &&
       InternetAddress.tryParse(s)?.type == InternetAddressType.IPv6;
 
-  /// Everything a connection would use, the port always included.
-  String get address => '${username.isEmpty ? '' : '$username@'}'
+  String get address => addressAs(username);
+
+  /// Everything a connection signing in as [user] would use, the port always
+  /// included.
+  String addressAs(String user) => '${user.isEmpty ? '' : '$user@'}'
       '${hostname.contains(':') ? '[$hostname]' : hostname}:$port';
 
   @override

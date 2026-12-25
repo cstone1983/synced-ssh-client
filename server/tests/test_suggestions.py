@@ -49,7 +49,7 @@ def test_suggest_list_and_settle(device, run):
     web = suggest(run, "Büro 🖥", "web.example.com")
     first, second = listed(server, headers)
     assert first.pop("created_at") > 1_600_000_000_000
-    assert first == {"id": nas, "name": "NAS", "hostname": "10.0.0.5", "port": 2222, "username": "admin"}
+    assert first == {"id": nas, "name": "NAS", "hostname": "10.0.0.5", "port": 2222, "username": "admin", "login": ""}
     assert (second["id"], second["name"], second["port"], second["username"]) == (web, "Büro 🖥", 22, "")
     status, out = run("suggested-hosts")
     assert status == 0 and "admin@10.0.0.5:2222" in out and "web.example.com:22" in out
@@ -63,6 +63,16 @@ def test_suggest_list_and_settle(device, run):
     assert run("withdraw-host", web)[0] == 0
     assert run("withdraw-host", web)[0] == 1
     assert listed(server, headers) == []
+
+
+def test_a_login_is_only_a_name(device, run):
+    server, headers, _ = device
+    suggest(run, "NAS", "10.0.0.5", "--login", " Homelab key ")
+    assert listed(server, headers)[0]["login"] == "Homelab key"
+    assert 'login "Homelab key"' in run("suggested-hosts")[1]
+    # Nothing here says whether a device has a login by that name.
+    status, out = run("suggest-host", "--name", "web", "--address", "10.0.0.6", "--login", "no such login")
+    assert status == 0, out
 
 
 def test_needs_a_device_that_is_not_revoked(device, run):
@@ -109,6 +119,9 @@ def test_no_device_can_suggest(device):
         ("NAS", "10.0.0.5", "--port", "ssh"),
         ("NAS", "10.0.0.5", "--user", "root@10.0.0.6"),
         ("NAS", "10.0.0.5", "--user", "a b"),
+        ("NAS", "10.0.0.5", "--login", "n" * 65),
+        ("NAS", "10.0.0.5", "--login", "key\u200b"),
+        ("NAS", "10.0.0.5", "--login", "key\nx"),
     ],
 )
 def test_refuses_what_could_mislead(run, args):

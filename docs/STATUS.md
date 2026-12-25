@@ -8,8 +8,10 @@ A host can be put on a waiting list on the sync server (`sshsync
 suggest-host`, run on the server) and added or dismissed in the app. The
 vault, its format and its encryption are unchanged: the app writes an added
 host itself. The list is the one thing on the server that isn't encrypted;
-it holds a name, address, port and username, and an entry is deleted once
-dealt with. Details in `server/README.md`, "Suggested hosts".
+it holds a name, address, port, username and perhaps a login's name, and an
+entry is deleted once
+dealt with. A login's name is matched on the device, which never tells the
+server the outcome. Details in `server/README.md`, "Suggested hosts".
 
 - Server: `app/suggestions.py`, one new table. Existing databases get it at
   the first start; an older server ignores it.

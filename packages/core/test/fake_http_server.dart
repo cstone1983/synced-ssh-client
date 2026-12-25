@@ -24,13 +24,14 @@ class FakeHttpServer {
   int calls(String request) => requests.where((r) => r.startsWith(request)).length;
 
   Map<String, Object?> suggest(int n, String name, String hostname,
-      {int port = 22, String username = ''}) {
+      {int port = 22, String username = '', String login = ''}) {
     final h = {
       'id': '00000000-0000-4000-8000-${n.toString().padLeft(12, '0')}',
       'name': name,
       'hostname': hostname,
       'port': port,
       'username': username,
+      'login': login,
       'created_at': 1798000000000 + n,
     };
     suggested.add(h);

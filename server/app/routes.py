@@ -370,6 +370,7 @@ def suggested_hosts(request: Request, _: DeviceId):
                 "hostname": h.hostname,
                 "port": h.port,
                 "username": h.username,
+                "login": h.login,
                 "created_at": h.created_at,
             }
             for h in rows

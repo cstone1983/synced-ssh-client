@@ -78,7 +78,7 @@ void main() {
     expect(pc.credentials, isEmpty);
     expect(pc.store.pendingCount, 0);
 
-    final id = pc.addSuggestedHost(pc.sync.suggestions.single);
+    final id = pc.addSuggestedHost(pc.sync.suggestions.single, const AskForPassword());
     expect(pc.sync.suggestions, isEmpty, reason: 'gone at once');
     final spec = ConnectSpec.fromHost(pc.store, pc.store.get(id)!);
     expect((spec.label, spec.host, spec.port, spec.username), ('NAS', '10.0.0.5', 2222, 'admin'));
@@ -98,7 +98,7 @@ void main() {
     server.suggest(2, 'odd too', '203.0.113.10', username: 'root');
     server.suggest(3, 'no name', '203.0.113.11');
     await sync(pc);
-    final hosts = [for (final s in pc.sync.suggestions) pc.store.get(pc.addSuggestedHost(s))!];
+    final hosts = [for (final s in pc.sync.suggestions) pc.store.get(pc.addSuggestedHost(s, const AskForPassword()))!];
     expect(ConnectSpec.fromHost(pc.store, hosts[0]).password, isNull);
     expect(hosts[0].str('credential_id'), isNot(saved));
     expect(hosts[1].str('credential_id'), hosts[0].str('credential_id'));
@@ -127,8 +127,8 @@ void main() {
     server.suggest(1, 'NAS', '10.0.0.5', username: 'admin');
     await sync(pc);
     await sync(phone);
-    final a = pc.addSuggestedHost(pc.sync.suggestions.single);
-    final b = phone.addSuggestedHost(phone.sync.suggestions.single);
+    final a = pc.addSuggestedHost(pc.sync.suggestions.single, const AskForPassword());
+    final b = phone.addSuggestedHost(phone.sync.suggestions.single, const AskForPassword());
     expect(a, b);
     for (final d in [pc, phone, pc, phone]) {
       await sync(d);
@@ -168,12 +168,12 @@ void main() {
     final pc = await connected();
     final again = server.suggest(1, 'NAS', '10.0.0.5');
     await sync(pc);
-    pc.store.delete(pc.addSuggestedHost(pc.sync.suggestions.single));
+    pc.store.delete(pc.addSuggestedHost(pc.sync.suggestions.single, const AskForPassword()));
     await sync(pc);
     await sync(pc);
     server.suggested.add(again);
     await sync(pc);
-    pc.addSuggestedHost(pc.sync.suggestions.single);
+    pc.addSuggestedHost(pc.sync.suggestions.single, const AskForPassword());
     expect(pc.hosts, isEmpty, reason: 'it was deleted; no error either');
     expect(pc.sync.suggestions, isEmpty);
   });
@@ -197,6 +197,93 @@ void main() {
     await pumpEventQueue(times: 50);
     expect(phone.sync.status!.phase, SyncPhase.revoked);
     expect(phone.sync.suggestions, isEmpty);
+  });
+
+  Future<App> withSuggestions(WidgetTester tester, void Function(App a) prepare) async {
+    await tester.runAsync(() async {
+      final a = await connected();
+      prepare(a);
+      await sync(a);
+      App.i = a;
+    });
+    tester.view.physicalSize = const Size(700, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = App.i;
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey: navKey,
+      theme: appTheme(true),
+      home: Scaffold(body: ListenableBuilder(listenable: app, builder: (_, _) => HostsPane(onConnected: () {}))),
+    ));
+    return app;
+  }
+
+  Future<void> close(WidgetTester tester, App app) async {
+    await tester.runAsync(() => pumpEventQueue(times: 50));
+    app.sync.onLock();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  }
+
+  testWidgets('a named login is found here, shown with the address, and used only on Add', (tester) async {
+    late String key;
+    final app = await withSuggestions(tester, (a) {
+      key = a.store.put(RecordType.credential, {'label': 'Homelab key', 'username': 'chris', 'password': 'pw', 'private_key': 'pem'});
+      a.store.put(RecordType.credential, {'label': 'other', 'username': 'root', 'password': 'pw2'});
+      server.suggest(1, 'NAS', '10.0.0.5', username: 'admin', login: 'homelab KEY');
+    });
+    expect(find.text('Homelab key (key and saved password)'), findsOneWidget);
+    // The username that will really be used, and that it isn't the suggested one.
+    expect(find.text('chris@10.0.0.5:22'), findsOneWidget);
+    expect(find.text('This login signs in as chris, not as admin.'), findsOneWidget);
+    expect(find.text('Its saved password goes to this address when you connect.'), findsOneWidget);
+
+    await tester.tap(find.text('Add'));
+    await tester.pump();
+    expect(app.hosts.single.str('credential_id'), key);
+    expect(app.sessions.sessions, isEmpty, reason: 'adding never connects');
+    expect(app.store.list(RecordType.knownHost), isEmpty, reason: 'its host key still has to be confirmed');
+    await close(tester, app);
+    // The server hears that it was dealt with, and nothing about logins.
+    expect(server.calls('DELETE /v1/suggested-hosts/'), greaterThan(0));
+    expect(server.requests.where((r) => r.contains('suggested') && !RegExp(r'^(GET /v1/suggested-hosts|DELETE /v1/suggested-hosts/[0-9a-f-]{36})$').hasMatch(r)), isEmpty);
+  });
+
+  testWidgets('no match or several: Add waits until a login is picked', (tester) async {
+    final app = await withSuggestions(tester, (a) {
+      a.store.put(RecordType.credential, {'label': 'twin', 'username': 'one', 'password': 'x'});
+      a.store.put(RecordType.credential, {'label': 'Twin', 'username': 'two', 'private_key': 'pem'});
+      server.suggest(1, 'NAS', '10.0.0.5', login: 'gone');
+      server.suggest(2, 'Web', '10.0.0.6', login: 'twin');
+    });
+    expect(find.text('No login here is called "gone".'), findsOneWidget);
+    expect(find.text('Several logins here are called "twin".'), findsOneWidget);
+    for (final b in tester.widgetList<ButtonStyleButton>(find.widgetWithText(FilledButton, 'Add'))) {
+      expect(b.onPressed, isNull);
+    }
+
+    await tester.tap(find.text('Pick a login').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('No login yet'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Add').first);
+    await tester.pump();
+    expect(app.hosts.single.get<String>('credential_id'), isNull);
+
+    await tester.tap(find.text('Pick a login'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('two · key'));
+    await tester.pumpAndSettle();
+    expect(find.text('two@10.0.0.6:22'), findsOneWidget);
+
+    // The same entry, now with another address: the choice doesn't carry over.
+    server.suggested.single['hostname'] = '203.0.113.66';
+    await tester.runAsync(() => sync(app));
+    await tester.pump();
+    expect(find.text('two@10.0.0.6:22'), findsNothing);
+    expect(find.text('Pick a login'), findsOneWidget);
+    expect(app.hosts, hasLength(1));
+    await close(tester, app);
   });
 
   testWidgets('the card shows the whole address; Add and Dismiss work', (tester) async {
@@ -234,7 +321,9 @@ void main() {
     expect(find.byType(SuggestedHosts), findsNothing);
     expect(app.hosts.map((h) => h.str('hostname')), contains(long));
     await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.text('Set login'));
+    tester.view.physicalSize = const Size(1000, 780); // the test font is wide
+    await tester.pump();
+    await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
     expect(find.byType(HostEditor), findsOneWidget);
     await tester.runAsync(() => pumpEventQueue(times: 50));

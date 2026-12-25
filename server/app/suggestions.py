@@ -35,12 +35,12 @@ class SuggestionError(ValueError):
     """The message says what is wrong and is fit to show."""
 
 
-def _clean_name(name: str) -> str:
+def _clean_name(name: str, what: str = "name") -> str:
     name = name.strip()
     if not 1 <= len(name) <= MAX_NAME:
-        raise SuggestionError(f"the name must have 1 to {MAX_NAME} characters")
+        raise SuggestionError(f"the {what} must have 1 to {MAX_NAME} characters")
     if any(unicodedata.category(c)[0] == "C" or c in "\u2028\u2029" for c in name):
-        raise SuggestionError("the name has control or invisible characters")
+        raise SuggestionError(f"the {what} has control or invisible characters")
     return name
 
 
@@ -59,15 +59,19 @@ def _clean_host(hostname: str) -> str:
 
 
 def add_suggestion(
-    s: Session, name: str, hostname: str, port: int = 22, username: str = ""
+    s: Session, name: str, hostname: str, port: int = 22, username: str = "", login: str = ""
 ) -> tuple[SuggestedHost, bool]:
     """Puts a host on the list. False if the same address and username is
-    already waiting; that one is returned unchanged."""
+    already waiting; that one is returned unchanged.
+
+    [login] is the name of one of the owner's saved logins. This server can't
+    tell whether it exists, and the app doesn't say."""
     name = _clean_name(name)
     hostname = _clean_host(hostname)
     username = username.strip()
     if username and not _USER.fullmatch(username):
         raise SuggestionError("the username has characters that are not allowed")
+    login = _clean_name(login, "login name") if login.strip() else ""
     if not 1 <= port <= 65535:
         raise SuggestionError("the port must be from 1 to 65535")
     same = s.scalar(
@@ -87,6 +91,7 @@ def add_suggestion(
         hostname=hostname,
         port=port,
         username=username,
+        login=login,
         created_at=now_ms(),
     )
     s.add(row)

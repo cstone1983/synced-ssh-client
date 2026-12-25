@@ -397,16 +397,18 @@ void main() {
     });
 
     await step('Hosts suggested on the server wait for Add or Dismiss', () async {
-      await serverCli(['suggest-host', '--name', 'Suggested NAS', '--address', '192.0.2.20', '--port', '2222', '--user', 'admin']);
+      await serverCli(['suggest-host', '--name', 'Suggested NAS', '--address', '192.0.2.20', '--port', '2222', '--login', 'tester']);
       await serverCli(['suggest-host', '--name', 'Not mine', '--address', 'other.example']);
       await tap(find.byTooltip('Terminals'));
       await app.sync.syncNow();
       await see(find.text('2 new hosts'));
-      await see(find.text('admin@192.0.2.20:2222'));
+      await see(find.text('$sshUser@192.0.2.20:2222'));
+      await see(find.text('tester (saved password)'));
       await shot('suggested-hosts');
       check(!app.hosts.any((h) => h.str('nickname') == 'Suggested NAS'), 'in the vault before a tap');
       await tap(find.text('Add').hitTestable());
-      check(app.hosts.any((h) => h.str('nickname') == 'Suggested NAS' && h.integer('port') == 2222), 'not added');
+      final nas = app.hosts.firstWhere((h) => h.str('nickname') == 'Suggested NAS', orElse: () => throw StateError('not added'));
+      check(ConnectSpec.fromHost(app.store, nas).password == sshPassword, 'not linked to the saved login');
       await see(find.text('1 new host'));
       await tap(find.text('Dismiss').hitTestable());
       await settle(1500);

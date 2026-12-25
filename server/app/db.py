@@ -68,7 +68,7 @@ class SuggestedHost(Base):
     """A host waiting for the owner to add or dismiss it in the app.
 
     The one thing here that is not encrypted. It holds an address and never a
-    login, comes in only through the CLI on this machine, and the row is
+    password or key, comes in only through the CLI on this machine, and the row is
     deleted as soon as a device has dealt with it. See suggestions.py.
     """
 
@@ -78,6 +78,9 @@ class SuggestedHost(Base):
     hostname: Mapped[str] = mapped_column(String(253))
     port: Mapped[int] = mapped_column()
     username: Mapped[str] = mapped_column(String(64))
+    # What the owner calls the saved login to use. Whether there is one by
+    # that name is known only on the devices.
+    login: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[int] = mapped_column(BigInteger)
 
 

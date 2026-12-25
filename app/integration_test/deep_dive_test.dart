@@ -1329,17 +1329,19 @@ Future<void> syncDeepDive() async {
       return '${r['out']}';
     }
 
-    await server("suggest-host --name 'Suggested NAS' --address 192.0.2.20 --port 2222 --user admin");
+    await server("suggest-host --name 'Suggested NAS' --address 192.0.2.20 --port 2222 --login 'ci password'");
     await server("suggest-host --name 'Not mine' --address other.example");
     await nav('Sync');
     await syncNowUi();
     await nav('Hosts');
     await waitFor(find.text('2 new hosts'), timeout: const Duration(seconds: 20));
-    check(find.text('admin@192.0.2.20:2222').evaluate().isNotEmpty, 'the full address is not shown');
+    check(find.text('$sshUser@192.0.2.20:2222').evaluate().isNotEmpty, 'the full address is not shown');
     check(!app.hosts.any((h) => h.str('nickname') == 'Suggested NAS'), 'in the vault before a tap');
     await shot('suggested hosts');
     await tap(find.text('Add').first);
-    check(app.hosts.any((h) => h.str('nickname') == 'Suggested NAS' && h.integer('port') == 2222), 'Add did not save it');
+    final nas = app.hosts.where((h) => h.str('nickname') == 'Suggested NAS').firstOrNull;
+    check(nas != null && nas.integer('port') == 2222, 'Add did not save it');
+    check(ConnectSpec.fromHost(app.store, nas!).password == sshPassword, 'it is not linked to the saved login');
     await waitFor(find.text('1 new host'));
     await tap(find.text('Dismiss').first);
     await waitGone(find.text('1 new host'));

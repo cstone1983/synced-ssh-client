@@ -30,6 +30,12 @@ void main() {
     }
   });
 
+  test('a login is a name, and older entries have none', () {
+    expect(SuggestedHost.tryParse(host())!.login, '');
+    expect(SuggestedHost.tryParse(host({'login': ' Homelab key '}))!.login, 'Homelab key');
+    expect(SuggestedHost.tryParse(host())!.addressAs('root'), 'root@10.0.0.5:2222');
+  });
+
   test('anything else is left out', () {
     for (final change in <Map<String, Object?>>[
       {'id': '../devices/self'},
@@ -57,6 +63,9 @@ void main() {
       {'username': 'root@10.0.0.6'},
       {'username': 'a b'},
       {'username': 5},
+      {'login': 5},
+      {'login': 'key\u200B'},
+      {'login': 'n' * 129},
     ]) {
       expect(SuggestedHost.tryParse(host(change)), isNull, reason: '$change');
     }

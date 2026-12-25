@@ -24,8 +24,9 @@ before upload. The keyslot it stores is sealed under a sync key that never
 reaches the server, so stealing the database gives nothing to brute-force.
 
 **One exception, only if you use it:** a [suggested host](#suggested-hosts)
-(a name, an address and a username, never a login) is readable on the server
-from the moment you put it there until you add or dismiss it in the app.
+(a name, an address, a username and perhaps the name of a login, never a
+password or key) is readable on the server from the moment you put it there
+until you add or dismiss it in the app.
 
 A hostile or broken server could still withhold changes, serve old ones, or
 delete everything. It could also suggest a host, which does nothing until you
@@ -326,18 +327,26 @@ passphrase:
 
 ```sh
 docker compose exec server sshsync suggest-host --name NAS --address 10.0.0.5 --port 22 --user admin
+docker compose exec server sshsync suggest-host --name Web --address web.lan --login "Homelab key"
 docker compose exec server sshsync suggested-hosts      # what is still waiting
 docker compose exec server sshsync withdraw-host <id>   # take one back
 ```
 
 The app shows it at the top of the host list after its next sync, with the
 full address, and you tap **Add** or **Dismiss**. On Add the app writes the
-host into your vault itself, encrypted like any other; you give it a login
-there. Either way the suggestion is deleted from the server and disappears on
-your other devices.
+host into your vault itself, encrypted like any other. Either way the
+suggestion is deleted from the server and disappears on your other devices.
 
-- The list is **not encrypted**. It takes a name, an address, a port and a
-  username. Never put a password in any of them.
+`--login` is the name of a login saved in the app. If a device has exactly
+one by that name it is already picked, shown next to the address, and you can
+change it before you tap Add. Otherwise the app asks you to pick. The server
+only has the name; it isn't told whether there is such a login or which one
+you chose.
+
+- The list is **not encrypted**. It takes a name, an address, a port, a
+  username and a login's name. Never put a password in any of them.
+- Adding a host doesn't connect to it, and the first connection asks about
+  its host key as always.
 - Suggestions can only be made with this command on the server. There is no
   API call for it, so a device token can't make one.
 - At most 50 wait at a time. The same address and username is listed once.
@@ -411,7 +420,7 @@ All JSON. Blobs are standard base64. Errors are
 | `GET /v1/devices` | device | list devices |
 | `DELETE /v1/devices/{id}` | device | revoke a device |
 | `POST /v1/devices/self/rotate-token` | device | body `{token_hash}` (client-made token; repeat is harmless), old one dies. Without a body the server makes the token and returns it |
-| `GET /v1/suggested-hosts` | device | hosts waiting to be added or dismissed: `{hosts: [{id, name, hostname, port, username, created_at}]}` |
+| `GET /v1/suggested-hosts` | device | hosts waiting to be added or dismissed: `{hosts: [{id, name, hostname, port, username, login, created_at}]}` |
 | `DELETE /v1/suggested-hosts/{id}` | device | it was added or dismissed; `{removed: false}` when another device was first |
 | `GET /v1/status` | device | server time, record count, cursor |
 

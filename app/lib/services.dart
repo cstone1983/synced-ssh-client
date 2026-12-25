@@ -307,20 +307,31 @@ class App extends ChangeNotifier {
     });
   }
 
+  /// Saved logins with this name, however it is capitalised.
+  List<Rec> loginsNamed(String name) {
+    final n = name.trim().toLowerCase();
+    return n.isEmpty ? const [] : credentials.where((c) => c.str('label').trim().toLowerCase() == n).toList();
+  }
+
   /// Saves a suggested host in the vault, because the user asked for it, and
-  /// takes it off the server's list. Its login only asks for the password.
-  /// Returns the new host's id.
+  /// takes it off the server's list. [login] is what the user agreed to on
+  /// the same screen as the address. This never connects, and trusts no host
+  /// key. Returns the new host's id.
   ///
   /// The ids come from the suggestion's, so adding it on two devices before
   /// they sync still makes one host.
-  String addSuggestedHost(SuggestedHost s) {
+  String addSuggestedHost(SuggestedHost s, SuggestedLogin login) {
     final id = vault.deterministicId('suggested-host|${s.id}');
     if (store.syncRow(id) == null) {
       store.put(RecordType.host, id: id, {
         'nickname': s.name,
         'hostname': s.hostname,
         'port': s.port,
-        'credential_id': _askingLogin(s.username, id: vault.deterministicId('suggested-login|${s.id}')),
+        'credential_id': switch (login) {
+          SavedLogin(:final id) => id,
+          AskForPassword() => _askingLogin(s.username, id: vault.deterministicId('suggested-login|${s.id}')),
+          NoLogin() => null,
+        },
         'auth_order': AuthOrder.keyThenPassword,
         'group_id': null,
         'tags': <String>[],
@@ -399,6 +410,26 @@ class App extends ChangeNotifier {
     });
     return fresh.length;
   }
+}
+
+/// The login a suggested host gets when it is added.
+sealed class SuggestedLogin {
+  const SuggestedLogin();
+}
+
+/// One from the vault, by its id.
+class SavedLogin extends SuggestedLogin {
+  final String id;
+  const SavedLogin(this.id);
+}
+
+/// The suggested username, with the password asked for on connecting.
+class AskForPassword extends SuggestedLogin {
+  const AskForPassword();
+}
+
+class NoLogin extends SuggestedLogin {
+  const NoLogin();
 }
 
 /// Sync wiring: configuration, enrollment and the engine's lifetime.
