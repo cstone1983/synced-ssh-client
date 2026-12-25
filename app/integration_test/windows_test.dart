@@ -463,6 +463,8 @@ void main() {
       await until(file.existsSync, 'the exported key');
       saveFileForTests = null;
       // Windows' own ssh-keygen reads it and finds the same public key.
+      // It refuses a key that other users can read, as the CI folder lets them.
+      await Process.run('icacls', [file.path, '/inheritance:r', '/grant:r', '${Platform.environment['USERNAME']}:F']);
       final r = await Process.run('ssh-keygen', ['-y', '-f', file.path]);
       file.deleteSync();
       final public = cred.str('public_key').split(' ').take(2).join(' ');

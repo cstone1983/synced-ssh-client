@@ -205,7 +205,6 @@ jobs:
     timeout-minutes: 45
     env:
       WINDOWS_TEST_OUT: ${{ github.workspace }}\out\app
-      TEST_THUMBNAILS: "1" # temporary: small screenshots in the log
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
