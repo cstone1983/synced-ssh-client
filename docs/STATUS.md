@@ -19,10 +19,21 @@ server the outcome. Details in `server/README.md`, "Suggested hosts".
   sends), `SyncService` and `SuggestedHosts` in `app/lib/ui/hosts.dart`.
 - Not with Google Drive sync, which has no server to hold a list.
 
+## Exporting a private key (December 2026)
+
+A saved credential's key can be saved as a file (Vault, "Export private
+key"), on Android and Windows. Every export asks again, also while the app is
+unlocked: the fingerprint where fingerprint unlock is on, otherwise or when
+that fails the master passphrase (`confirmOwner`). The check has its own path
+and changes neither the lock nor the fingerprint setting. The file has no
+passphrase, and the app says so first. It goes straight to the place the user
+picks; the app writes no copy of its own.
+
 ## Windows app (December 2026)
 
 Finished on branch `claude/windows-app-t6b8zs`, for release as
-`windows-v0.2.0`.
+`windows-v0.3.0`: test builds up to 0.2.1 are installed on PCs, and the
+updater only offers a higher version.
 
 Fixed or added since 0.1.0:
 
