@@ -38,6 +38,11 @@ run_suite() {  # name, test file, extra flutter args...
   echo "::endgroup::"
   echo "$rc" > "$OUT/$name-exit"
   adb -s "$dev" logcat -d > "$OUT/$name-logcat.txt" 2>/dev/null || true
+  # The app gone before the test ended: say why in this log too.
+  if grep -q "did not complete" "$OUT/$name-test.log"; then
+    echo "The app stopped before the test was done. What Android logged about it:"
+    grep -aE "FATAL|Fatal signal|AndroidRuntime|has died|Force stopping|Killing [0-9]+:dev\.sshsync|am_kill|am_crash|lowmemorykiller|DEBUG +:|Abort message|ANR in" "$OUT/$name-logcat.txt" | tail -60
+  fi
   adb -s "$dev" logcat -c || true
 }
 
