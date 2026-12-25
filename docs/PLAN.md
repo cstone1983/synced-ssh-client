@@ -62,7 +62,7 @@ Checked through the Server Agent Hub on 2026-11-21: the home connection has a re
 - **Built into the app: SSH jump host (ProxyJump).** Any host can be set to "connect via" another saved host. One hardened SSH entry point is exposed at home; the inner session is encrypted end to end to the target and host keys are verified on both hops. One level of jump in v1.
 - **Sync through the jump host.** The sync server can be reached through the same tunnel, so it never needs a public reverse proxy. The plain-HTTP rule (§6.6) treats "through the SSH tunnel" as an allowed transport.
 - **Jump host requirements (documented, not automated):** a small dedicated VM or container, key-only login, no root login, non-standard port, nothing else on it. The Proxmox host must not be the jump host: it currently accepts root password logins, which should also be tightened regardless of this project.
-- **WireGuard as the documented alternative.** Not embedded (see reasons in the conversation: Android VPN slot, Windows driver). The server README gets a short setup section; with the VPN up the app needs nothing special.
+- **WireGuard inside the app (added December 2026).** First left out because of Android's single VPN slot and the driver Windows needs. Running it in user space, for the app's own connections only, needs neither. See `docs/STATUS.md`, "Home VPN". A system-wide VPN still works too; with it up the app needs nothing special.
 - Automatic "direct on LAN, via jump host when away" switching is under Later; in v1 the host setting is explicit, with a per-session "connect directly this time" override.
 
 ---

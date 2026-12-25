@@ -23,6 +23,7 @@ the form's help text as you go.
 | What leaves the phone | Why it is not "collection" |
 |---|---|
 | SSH sessions (username, password or key, everything typed) | Sent only to the server the user chose to connect to, end-to-end encrypted by SSH between the app and that server. The developer never receives it. |
+| Home VPN (WireGuard) | Carries the app's own connections above to a router the user runs, encrypted between the app and that router. Its keys stay in the user's encrypted vault. No VPN server of the developer or anyone else is involved. |
 | Sync records to a self-hosted server | End-to-end encrypted on the device (XChaCha20-Poly1305 with a key only the user's devices hold). The server is the user's own. |
 | Device name and platform to a self-hosted server | Sent to a server the user runs, for the user's own device list; never to the developer. |
 | Sync through Google Drive | Records, device names and the keyslot are end-to-end encrypted as above and stored in the app's hidden folder in the user's own Drive (scope `drive.appdata`, which sees nothing else). The developer has no server in the path and never receives it. File names hold only random device ids and counters. |
