@@ -38,6 +38,7 @@ class _SshSyncAppState extends State<SshSyncApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     app.addListener(_changed);
+    _wasUnlocked = app.unlocked;
     _applySecure();
     if (Platform.isWindows) {
       // Windows: also lock when the PC locks, and after the auto-lock time
