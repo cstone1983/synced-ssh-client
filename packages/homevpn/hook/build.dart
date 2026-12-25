@@ -60,7 +60,8 @@ void main(List<String> args) => build(args, (input, output) async {
             if (goarch == 'arm') 'GOARM': '7',
             'CC': _compiler(code),
             'GOTOOLCHAIN': 'local',
-            'GOFLAGS': '',
+            // Without this 'flutter clean' can't delete Go's downloads.
+            'GOFLAGS': '-modcacherw',
             'GOWORK': 'off',
             'GOPATH': shared.uri.resolve('gopath/').toFilePath(),
             'GOCACHE': shared.uri.resolve('gocache/').toFilePath(),
