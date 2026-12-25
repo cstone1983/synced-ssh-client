@@ -81,23 +81,36 @@ shows the package id, target SDK and the bundle's SHA-256.
 
 ## Windows
 
-A Windows release is a tag on `main` that starts with `windows-v`:
+A merge to `main` that raises `version:` in `app/pubspec.yaml` publishes that
+version of the Windows app. There is nothing else to do: CI builds and tests
+the commit, and when every job passes, `windows-release` makes the tag
+`windows-v<version>` on it and a public GitHub release with the installer
+(`sshsync-setup-<version>.exe`) and its SHA-256
+(`sshsync-setup-<version>.exe.sha256`). It takes about 15 minutes. Installed
+apps offer the update the next time they are unlocked after a start.
 
-```
-git checkout main
-git pull
-git tag windows-v0.1.0
-git push origin windows-v0.1.0
-```
+- A merge that leaves the version alone publishes nothing. Raise the version
+  in the change that should go out, and only there. Every CI run's summary
+  says what merging it would publish.
+- "Higher" means higher than every version already out, not than the commit
+  before. So if the checks fail, nothing is published, and the next merge
+  that passes publishes the version.
+- A version that is out is never changed or replaced. To fix one, raise the
+  version again.
+- Only versions like `1.2.3` go out this way. The part after `+` stays `1`;
+  neither Android build takes its version code from it.
+- The release starts as a draft and becomes public once both files are on it,
+  so the app never sees half a release.
+- The checks are the jobs in `ci.yml`. The Android emulator run is a separate
+  workflow and does not hold up a Windows release.
 
-Pushing the tag runs CI. When the tests and the Windows build pass (the app
-and the installer are both tried on a real Windows machine), the
-`windows-release` job creates a GitHub release named after the tag with the
-installer (`sshsync-setup-<version>.exe`) and its SHA-256
-(`sshsync-setup-<version>.exe.sha256`) attached. The app and installer take
-their version from the part after `windows-v`, so it must look like `1.2.3`
-(optionally `-beta1`). Bump `version:` in `app/pubspec.yaml` to match, so
-branch builds show the right number too.
+The rules are in `app/tool/windows_release.py`, with tests next to it. Only
+the `windows-release` job may write to the repository.
+
+A test version is still a tag made by hand on `main`, with a dash
+(`windows-v0.4.0-beta1`): `git tag`, then `git push origin <tag>`, or on
+GitHub's website Releases > Draft a new release. It is marked as a
+pre-release, and the app's updater skips it.
 
 Every branch build has the installer too: the run's `sshsync-windows-installer`
 artifact.
@@ -109,8 +122,9 @@ sale on Android. To separate the Pro features later (the list is in
 `store/billing.md`), once the owner decides to: set the repository variable
 `WINDOWS_PRO_ENFORCE` (Settings > Secrets and variables > Actions >
 Variables) to `true`. The Windows build is then basic until a phone in the
-same vault has Pro. Never before Pro can be bought on Android. A tag built
-before the change keeps whatever it was built with; tag again after it.
+same vault has Pro. Never before Pro can be bought on Android. A version
+built before the change keeps whatever it was built with; raise the version
+after it.
 
 ## Windows updates
 
@@ -123,19 +137,6 @@ quits; the installer upgrades in place and starts the app again.
 The checksum catches a broken or swapped download. It does not protect
 against someone who controls this GitHub repository, because they could
 publish both files; the installer is not code-signed.
-
-Without git at hand, GitHub's website works too: Releases > Draft a new
-release > Choose a tag > type `windows-v0.1.0` > "Create new tag on
-publish", target `main`, Publish. CI then adds the installer and its
-`.sha256` to that release once the build passes (about 10 minutes); until
-then the app's updater ignores it.
-
-A version with a dash, like `windows-v0.2.0-beta1`, is marked as a
-pre-release.
-
-If a release build fails, fix it on `main`, delete the tag
-(`git push origin :refs/tags/windows-v0.1.0` and `git tag -d windows-v0.1.0`)
-and tag again.
 
 ## Sync server image
 

@@ -73,9 +73,9 @@ picks; the app writes no copy of its own.
 
 ## Windows app (December 2026)
 
-Finished on branch `claude/windows-app-t6b8zs`, for release as
-`windows-v0.3.0`: test builds up to 0.2.1 are installed on PCs, and the
-updater only offers a higher version.
+Out as 0.3.0 (test builds went up to 0.2.1). From there on, a merge to `main`
+that raises the version publishes it, and installed apps offer the update
+(`docs/RELEASING.md`).
 
 Fixed or added since 0.1.0:
 
