@@ -224,6 +224,10 @@ void main() {
     await step('Idle time and title bar calls answer', () async {
       final idle = await Native.idleSeconds();
       check(idle != null && idle >= 0, 'no idle time: $idle');
+      // Nobody touches the runner, so to Windows it has been idle since it
+      // started. Past 15 minutes the app would rightly lock under the test.
+      note('idle for $idle s');
+      app.setSetting('auto_lock_minutes', 0);
       await Native.setDarkTitleBar(true);
     });
 
