@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import '../crypto/crypto.dart';
 import '../store/schema.dart';
 import '../store/store.dart';
 import '../vault/vault.dart';

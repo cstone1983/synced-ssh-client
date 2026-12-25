@@ -51,6 +51,7 @@ jobs:
     # The WireGuard library inside the app: on its own, from Dart, and
     # against the Linux kernel's WireGuard, which is what routers run.
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
@@ -67,7 +68,7 @@ jobs:
         shell: bash
         run: |
           go version
-          test -z "$(gofmt -l . | tee /dev/stderr)"
+          if [ "$RUNNER_OS" = Linux ]; then gofmt -d . | tee /tmp/fmt; test ! -s /tmp/fmt; fi
           go vet ./...
           go test ./...
       - name: Dart tests with the real library

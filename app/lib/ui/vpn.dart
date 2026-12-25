@@ -40,12 +40,13 @@ void turnOnVpn(BuildContext context, [String? id]) {
   final vpn = App.i.vpn;
   final missing = vpn.turnOn(id);
   if (missing == null) return;
-  final c = vpn.chosen;
+  final all = App.i.store.vpns;
+  final c = vpn.chosen ?? (all.length == 1 ? all.single : null);
   if (c == null) {
-    toast(context, App.i.store.vpns.isEmpty ? 'Set up the home VPN first.' : 'Pick a setup for this device first.');
+    toast(context, all.isEmpty ? 'Set up the home VPN first.' : 'Pick a setup for this device first.');
     if (context.findAncestorWidgetOfExactType<VpnScreen>() == null) openVpnScreen(context);
   } else {
-    toast(context, 'Still missing: $missing.');
+    toast(context, 'Still missing: ${c.missing ?? missing}.');
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => VpnEditor(c)));
   }
 }

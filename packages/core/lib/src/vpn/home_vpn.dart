@@ -447,6 +447,9 @@ class HomeVpn {
     _changed();
   }
 
+  /// For tests of the screens.
+  void pauseForTests(String why) => _pause(why);
+
   /// Looks after the running tunnel.
   void _look() {
     final t = _tunnel, c = _running;
