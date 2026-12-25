@@ -224,6 +224,10 @@ void main() {
     await step('Idle time and title bar calls answer', () async {
       final idle = await Native.idleSeconds();
       check(idle != null && idle >= 0, 'no idle time: $idle');
+      // Nobody touches the runner, so to Windows it has been idle since it
+      // started. Past 15 minutes the app would rightly lock under the test.
+      note('idle for $idle s');
+      app.setSetting('auto_lock_minutes', 0);
       await Native.setDarkTitleBar(true);
     });
 
@@ -509,6 +513,42 @@ void main() {
       await until(() => app.unlocked, 'the unlock');
       await settle(800);
       await shell('echo FOUR-\$((40+5))', 'FOUR-45');
+    });
+
+    await step('The home VPN reaches a machine that is only at home', () async {
+      Future<Map> home(String path, [Map? body]) async {
+        final c = HttpClient();
+        final r = await c.openUrl(body == null ? 'GET' : 'POST', Uri.parse('http://127.0.0.1:9200$path'));
+        if (body != null) r.write(jsonEncode(body));
+        final text = await utf8.decodeStream(await r.close());
+        c.close();
+        return jsonDecode(text) as Map;
+      }
+
+      final info = await home('/info');
+      final k = app.vpn.engine.keys();
+      await home('/peer', {'public_key': k.publicKey, 'address': '192.0.2.30'});
+      final id = app.store.saveVpn(VpnConfig(
+          name: 'Test home',
+          endpoint: '127.0.0.1:${info['port']}',
+          serverKey: info['public_key'] as String,
+          publicKey: k.publicKey,
+          privateKey: k.privateKey,
+          addresses: const ['192.0.2.30/32'],
+          networks: const ['192.0.2.0/24']));
+      check(app.vpn.turnOn(id) == null, 'the setup was refused');
+      final local = app.hosts.firstWhere((h) => h.str('nickname') == 'local');
+      app.store.put(RecordType.host, {
+        'nickname': 'at home', 'hostname': '192.0.2.1', 'port': 22, 'credential_id': local.get<String>('credential_id'),
+      });
+      final before = currentSession.value;
+      final s = await open('at home');
+      check(s.viaVpn, 'it did not go through the VPN');
+      await shell('echo FIVE-\$((40+6))', 'FIVE-46', on: s);
+      await shot('through-the-vpn');
+      app.sessions.close(s);
+      currentSession.value = before;
+      app.vpn.turnOff();
     });
 
     await step('Closing the window asks while sessions are open', () async {

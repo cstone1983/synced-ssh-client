@@ -188,9 +188,15 @@ overwrite whatever the client sent.
 With a private CA or a self-signed certificate, pin the certificate's SHA-256
 fingerprint in the app's sync setup.
 
-## Not exposing it publicly: Tailscale, WireGuard or an SSH tunnel
+## Not exposing it publicly: the app's own VPN, Tailscale, WireGuard or an SSH tunnel
 
 You do not need a public reverse proxy at all.
+
+**The app's own VPN (Android and Windows).** The app can speak WireGuard to
+your router by itself, for its own connections only. Set up a WireGuard server
+on the router, then Settings > Home VPN in the app. Sync goes through it when
+the server's address or name belongs to the networks or names in that setup.
+The address itself stays the one you use at home, with the same certificate.
 
 **Tailscale (works on Android).** Install Tailscale on the server machine and
 on each device, then let Tailscale terminate HTTPS with a real certificate for
@@ -206,7 +212,7 @@ Certificates on the DNS page of the Tailscale admin console. `tailscale serve
 reset` undoes it. Connections arrive from the host, so all clients share one
 rate-limit bucket, which is fine for one person's devices.
 
-**WireGuard (Windows app only).** Run WireGuard on the VM or your router,
+**WireGuard for the whole device (Windows app only).** Run WireGuard on the VM or your router,
 publish the port on the VM's WireGuard address only (for example
 `"10.8.0.1:8080:8080"`), and use `http://10.8.0.1:8080` in the Windows app with
 "Allow insecure LAN sync" switched on. Android refuses plain HTTP, so phones

@@ -7,7 +7,7 @@ Play Console where it asks.
 
 | Permission | Why |
 |---|---|
-| `INTERNET` | SSH connections to the hosts you add, and sync to the server or cloud folder you choose. |
+| `INTERNET` | SSH connections to the hosts you add, sync to the server or cloud folder you choose, and the optional VPN to your own router. |
 | `ACCESS_NETWORK_STATE` | Notice when the network drops, to show the disconnected banner and reconnect. |
 | `USE_BIOMETRIC`, `USE_FINGERPRINT` | Optional fingerprint unlock of the vault. `USE_FINGERPRINT` comes from the biometrics library for older Android versions. |
 | `CAMERA` | Scanning the QR code another of your devices shows when you add it to sync. Asked for only when you tap "Scan QR". Nothing is recorded or saved. |

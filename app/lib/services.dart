@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:homevpn/homevpn.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:sshsync_core/sshsync_core.dart';
@@ -24,6 +25,11 @@ class App extends ChangeNotifier {
   final SessionManager sessions;
   final SecureStore secure = secureForTests ?? SecureStore();
   late final SyncService sync = SyncService(this);
+
+  /// WireGuard to the user's own network, for this app's connections.
+  late final HomeVpn vpn = HomeVpn(store, vpnEngineForTests ?? const NativeTunnelEngine(),
+      deviceName: () => deviceName, inUse: () => sessions.activeCount > 0)
+    ..onChange = touch;
   late final ProService pro = ProService(store.kvGet, store.kvSet)
     ..onEntitlementChanged = (() => sync.onEntitlementChanged())
     ..onConfirmed = _sharePro;
@@ -38,6 +44,23 @@ class App extends ChangeNotifier {
   @visibleForTesting
   static SecureStore? secureForTests;
 
+  /// Tests: a stand-in for the native WireGuard library.
+  @visibleForTesting
+  static TunnelEngine? vpnEngineForTests;
+
+  /// What this device is called on the user's other devices.
+  String get deviceName {
+    final saved = store.kvGet('device_name');
+    // What Android calls itself, and so an unchanged name from enrolling.
+    if (saved != null && saved.isNotEmpty && saved != 'localhost') return saved;
+    if (Platform.isAndroid) return 'phone';
+    try {
+      return Platform.localHostname;
+    } catch (_) {
+      return 'PC';
+    }
+  }
+
   /// Sessions that were open when the app last stopped unexpectedly.
   int interruptedSessions = 0;
 
@@ -50,8 +73,10 @@ class App extends ChangeNotifier {
     sessions.changes.listen((_) {
       store.kvSet('open_sessions', '${sessions.activeCount}');
       SessionKeeper.update(sessions.activeCount);
+      vpn.letGo();
       notifyListeners();
     });
+    sessions.dial = vpn.dial;
     SessionKeeper.onDisconnectAll = () {
       for (final s in sessions.sessions) {
         s.disconnect();
@@ -159,7 +184,9 @@ class App extends ChangeNotifier {
   void lock() {
     if (!vault.isUnlocked) return;
     sync.onLock();
+    vpn.beforeLock();
     vault.lock();
+    vpn.letGo();
     notifyListeners();
   }
 
@@ -232,6 +259,7 @@ class App extends ChangeNotifier {
     sessions.closeAll();
     if (sync.configured) await sync.disconnect();
     sync.onLock();
+    vpn.turnOff();
     vault.lock();
     await secure.clearBiometricKey();
     await secure.write('sync_token', null);
@@ -301,9 +329,11 @@ class App extends ChangeNotifier {
   List<Rec> get conflicts => store.list(RecordType.conflict)
     ..sort((a, b) => b.integer('created_at').compareTo(a.integer('created_at')));
 
-  TerminalSession connect(Rec host) =>
-      sessions.openHost(host,
-          defaultKeepalive: setting<int>('keepalive'), withForwards: pro.allows(ProFeature.forwards));
+  TerminalSession connect(Rec host) {
+    vpn.userAsked();
+    return sessions.openHost(host,
+        defaultKeepalive: setting<int>('keepalive'), withForwards: pro.allows(ProFeature.forwards));
+  }
 
   /// The login for a host that came from outside: one that asks for the
   /// password, as "Save this host" makes after a quick connect. A saved login
@@ -472,12 +502,10 @@ class SyncService {
   @visibleForTesting
   static http.Client Function()? serverClientForTests;
 
-  /// A client for a sync server; null for the usual one.
-  static http.Client? _client(String? pin) => serverClientForTests != null
+  /// A client for a sync server, through the home VPN where that is needed.
+  http.Client _client(String? pin) => serverClientForTests != null
       ? serverClientForTests!()
-      : (pin == null || pin.isEmpty)
-          ? null
-          : HttpSyncApi.pinnedClient(pin);
+      : HttpSyncApi.clientThrough(app.vpn.dialQuietly, pin: pin);
 
   /// Tests: a stand-in Google sign-in and HTTP client for Drive.
   @visibleForTesting
@@ -581,6 +609,17 @@ class SyncService {
     _setSettled({..._settled, id});
     app.touch();
     unawaited(_readSuggestions());
+  }
+
+  /// Finds out what the server calls this device, for one that was enrolled
+  /// before the app kept that itself.
+  Future<void> learnName() async {
+    final a = api;
+    if (a is! HttpSyncApi || _store.kvGet('device_name') != null) return;
+    try {
+      final me = (await a.devices()).where((d) => d.current).firstOrNull;
+      if (me != null) _store.kvSet('device_name', me.name);
+    } catch (_) {}
   }
 
   Future<void>? _reading;
@@ -756,7 +795,7 @@ class SyncService {
     try {
       await HttpSyncApi.requestEnrollmentCode(url, deviceName, _platform, client: client);
     } finally {
-      client?.close();
+      client.close();
     }
   }
 
@@ -793,6 +832,7 @@ class SyncService {
         skText = SyncKey.format(SyncKey.parse(syncKeyText));
       }
       await _save(url, e, skText, allowInsecure: allowInsecure, pin: pin);
+      _store.kvSet('device_name', deviceName);
     } catch (_) {
       // Do not leave a half-enrolled device on the server.
       try {

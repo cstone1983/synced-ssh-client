@@ -11,9 +11,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      suites:
+        description: "Which to run"
+        type: choice
+        default: main vpn pro
+        options: [main vpn pro, main, vpn, pro]
 
 concurrency:
-  group: emulator-${{ github.ref }}
+  group: emulator-${{ github.ref }}-${{ inputs.suites }}
   cancel-in-progress: true
 
 permissions:
@@ -22,6 +28,7 @@ permissions:
 env:
   FLUTTER_VERSION: "3.50.1"
   OUT: ${{ github.workspace }}/tests/emulator/out
+  SUITES: ${{ inputs.suites || 'main vpn pro' }}
 
 jobs:
   deep-dive:
@@ -78,7 +85,7 @@ jobs:
         id: booted
         if: always()
         run: |
-          if [ -f "$OUT/main-exit" ]; then echo "ran=true" >> "$GITHUB_OUTPUT"; else echo "ran=false" >> "$GITHUB_OUTPUT"; fi
+          if ls "$OUT"/*-exit >/dev/null 2>&1; then echo "ran=true" >> "$GITHUB_OUTPUT"; else echo "ran=false" >> "$GITHUB_OUTPUT"; fi
 
       - name: Run on the emulator (second try after a failed boot)
         id: emu2

@@ -8,12 +8,18 @@ class RecordType {
   static const setting = 'setting';
   static const conflict = 'conflict';
 
-  static const all = [host, credential, group, knownHost, setting, conflict];
+  /// A WireGuard setup. Its keys are sealed inside a field, because an app
+  /// that doesn't know this type treats every field as not secret; see
+  /// VpnConfig. The same goes for any type added later.
+  static const vpn = 'vpn';
+
+  static const all = [host, credential, group, knownHost, setting, conflict, vpn];
 
   static const _secret = <String, Set<String>>{
     credential: {'password', 'private_key'},
     // Conflicts may hold a losing password or key, so their values are secret.
     conflict: {'winning_value', 'losing_value', 'snapshot'},
+    vpn: {'sealed'},
   };
 
   static bool isSecret(String type, String field) =>
