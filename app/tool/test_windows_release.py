@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -165,6 +166,16 @@ class Publish(unittest.TestCase):
         self.publish(g)
         self.assertTrue(g.releases[1]["draft"])
         self.assertEqual(len(g.releases), 2)
+
+
+class Workflow(unittest.TestCase):
+    def test_a_release_waits_for_every_job(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "..", "..", ".github", "workflows", "ci.yml"), encoding="utf-8") as f:
+            jobs = f.read().split("\njobs:\n")[1]
+        names = set(re.findall(r"^  ([\w-]+):$", jobs, re.M))
+        needs = re.search(r"^    needs: \[(.*)\]$", jobs.split("\n  windows-release:\n")[1], re.M)[1]
+        self.assertEqual(set(needs.split(", ")), names - {"windows-release"})
 
 
 if __name__ == "__main__":
