@@ -1,0 +1,35 @@
+name: Release rehearsal (temporary)
+on:
+  push:
+    branches: [claude/windows-app-t6b8zs]
+    paths: [.github/workflows/release-rehearsal.yml]
+jobs:
+  rehearse:
+    # Everything publish does up to making it public, with a dummy file. The
+    # draft is only visible to the repository's owner, and is deleted again.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir d && cd d && echo rehearsal > sshsync-setup-0.3.0.exe && sha256sum sshsync-setup-0.3.0.exe > sshsync-setup-0.3.0.exe.sha256 && cd ..
+          cat > run.py <<'P'
+          import json, sys
+          sys.path.insert(0, "app/tool")
+          import windows_release as wr
+          real = wr.gh
+          def gh(*a):
+              if "PATCH" not in a:
+                  return real(*a)
+              r = json.loads(real("api", a[3]))
+              print("would publish", r["tag_name"], r["target_commitish"], "draft", r["draft"], [(x["name"], x["size"], x["state"]) for x in r["assets"]])
+              real("api", "-X", "DELETE", a[3])
+              print("drafts left:", [x["tag_name"] for x in wr.gh_list("repos/cstone1983/synced-ssh-client/releases") if x["draft"]])
+              raise SystemExit(0)
+          wr.gh = gh
+          wr.publish("0.3.0", "d")
+          P
+          python3 run.py
