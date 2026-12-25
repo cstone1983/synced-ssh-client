@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Against the Linux kernel's own WireGuard. Needs root; run by CI.
@@ -71,8 +72,12 @@ func TestKernel(t *testing.T) {
 	// It answers the ping that a shared tunnel relies on.
 	tn.meter.restart()
 	tn.askForLife()
-	if !echoes(c, "again") || tn.Status().Silent >= 0 {
-		t.Fatal(tn.Status())
+	time.Sleep(500 * time.Millisecond)
+	if s := tn.Status(); s.Silent >= 0 {
+		t.Fatal("the ping got no answer", s)
+	}
+	if !echoes(c, "again") {
+		t.Fatal("the connection is gone")
 	}
 	if d := sh("wg show wgtest latest-handshakes", ""); strings.HasSuffix(d, "\t0") {
 		t.Fatal("no handshake:", d)
