@@ -145,7 +145,15 @@ class SettingsScreen extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     section('Appearance'),
                     choice<String>('App theme', 'theme', const {'dark': 'Dark', 'light': 'Light'}),
-                    choice<String>('Terminal theme', 'term_theme', {for (final e in terminalThemes.entries) e.key: e.value.$1}),
+                    if (app.pro.allows(ProFeature.themes))
+                      choice<String>('Terminal theme', 'term_theme', {for (final e in terminalThemes.entries) e.key: e.value.$1})
+                    else
+                      ListTile(
+                        title: const Text('Terminal theme'),
+                        subtitle: Text('${terminalThemes['default']!.$1}. ${terminalThemes.length - 1} more with Pro.'),
+                        trailing: const ProBadge(),
+                        onTap: () => showPro(context, ProFeature.themes),
+                      ),
                     ListTile(
                       title: const Text('Terminal font size'),
                       subtitle: Slider(
@@ -217,14 +225,16 @@ class SettingsScreen extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (ProService.sells) ...[
+                    if (ProService.sells || app.pro.fromPhone) ...[
                       section('SSH Sync Pro'),
                       ListTile(
                         leading: Icon(Icons.workspace_premium_outlined, color: app.pro.isPro ? scheme.primary : null),
                         title: Text(app.pro.isPro ? 'Pro is on' : 'Get SSH Sync Pro'),
                         subtitle: Text(app.pro.isPro
                             ? (app.pro.entitlement.lifetime ? 'Lifetime' : 'Subscription through Google Play')
-                            : 'Sync between devices, and everything added to Pro later'),
+                            : app.pro.fromPhone
+                                ? 'Bought in the Android app, and covers this PC too'
+                                : 'Sync between devices, and everything added to Pro later'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ProScreen())),
                       ),
@@ -232,6 +242,10 @@ class SettingsScreen extends StatelessWidget {
                     section('Sync'),
                     choice<int>('Sync every', 'sync_interval', const {30: '30 s', 60: '1 minute', 300: '5 minutes', 900: '15 minutes'},
                         subtitle: 'While the app is open and unlocked. Server address is on the Sync screen.'),
+                    if (!Platform.isAndroid) ...[
+                      section('Keyboard'),
+                      const _ShortcutList(),
+                    ],
                     if (Platform.isWindows) ...[
                       section('Updates'),
                       ListTile(
@@ -272,4 +286,41 @@ class SettingsScreen extends StatelessWidget {
           );
         },
       );
+}
+
+/// Desktop: the keys worth knowing. Kept next to the code that reads them:
+/// ui/terminal.dart and ui/shell.dart.
+class _ShortcutList extends StatelessWidget {
+  const _ShortcutList();
+
+  static const _keys = [
+    ('Ctrl+Shift+T', 'Quick connect'),
+    ('Ctrl+Tab, Ctrl+Shift+Tab', 'Next or previous session'),
+    ('Ctrl+Shift+W', 'Close the session'),
+    ('Ctrl+C, Ctrl+Shift+C', 'Copy the selected text. Ctrl+C with nothing selected interrupts'),
+    ('Ctrl+V, Shift+Insert', 'Paste'),
+    ('Ctrl+Shift+A', 'Select all'),
+    ('Shift+PgUp, Shift+PgDn', 'Look back through the output'),
+    ('Ctrl+plus, Ctrl+minus, Ctrl+0', 'Font size, also Ctrl and the mouse wheel'),
+    ('Ctrl+Shift+L', 'Lock the vault'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Column(children: [
+        for (final (keys, what) in _keys)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(flex: 4, child: Text(keys, style: TextStyle(fontFamily: mono, fontSize: 12, color: scheme.onSurfaceVariant))),
+              const SizedBox(width: 12),
+              Expanded(flex: 6, child: Text(what)),
+            ]),
+          ),
+      ]),
+    );
+  }
 }

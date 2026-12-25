@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
 
@@ -37,6 +38,7 @@ class _SshSyncAppState extends State<SshSyncApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     app.addListener(_changed);
+    _wasUnlocked = app.unlocked;
     _applySecure();
     if (Platform.isWindows) {
       // Windows: also lock when the PC locks, and after the auto-lock time
@@ -46,6 +48,35 @@ class _SshSyncAppState extends State<SshSyncApp> with WidgetsBindingObserver {
       };
       _idleTimer = Timer.periodic(const Duration(seconds: 20), (_) => _checkIdle());
     }
+  }
+
+  bool _askingToClose = false;
+
+  /// Desktop: the window's close button, Alt+F4 or the taskbar. Closing ends
+  /// every SSH session, so ask first when any is open, and end them cleanly
+  /// so the next start doesn't report them as cut off.
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    final open = app.sessions.activeCount;
+    if (open > 0) {
+      if (_askingToClose) return AppExitResponse.cancel;
+      final context = navKey.currentContext;
+      if (context != null) {
+        _askingToClose = true;
+        final ok = await confirm(
+          context,
+          'Close SSH Sync?',
+          open == 1 ? '1 SSH session is open and will be disconnected.' : '$open SSH sessions are open and will be disconnected.',
+          action: 'Close',
+        );
+        _askingToClose = false;
+        if (!ok) return AppExitResponse.cancel;
+      }
+    }
+    app.sessions.closeAll();
+    app.store.kvSet('open_sessions', '0');
+    await Native.clearCopiedSecret();
+    return AppExitResponse.exit;
   }
 
   @override
@@ -74,7 +105,16 @@ class _SshSyncAppState extends State<SshSyncApp> with WidgetsBindingObserver {
     setState(() {});
   }
 
-  void _applySecure() => Native.setSecure(blockScreenshots(app));
+  bool? _darkTitle;
+
+  void _applySecure() {
+    Native.setSecure(blockScreenshots(app));
+    final dark = app.setting<String>('theme') != 'light';
+    if (dark != _darkTitle) {
+      _darkTitle = dark;
+      Native.setDarkTitleBar(dark);
+    }
+  }
 
   /// Auto-lock: after the configured time away from the app, wipe the key.
   /// On Android "away" is backgrounded; on desktop it is minimised/hidden

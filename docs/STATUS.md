@@ -1,6 +1,78 @@
 # Status
 
-Last updated 2026-12-04.
+Last updated 2026-12-25.
+
+## Suggested hosts (December 2026)
+
+A host can be put on a waiting list on the sync server (`sshsync
+suggest-host`, run on the server) and added or dismissed in the app. The
+vault, its format and its encryption are unchanged: the app writes an added
+host itself. The list is the one thing on the server that isn't encrypted;
+it holds a name, address, port, username and perhaps a login's name, and an
+entry is deleted once
+dealt with. A login's name is matched on the device, which never tells the
+server the outcome. Details in `server/README.md`, "Suggested hosts".
+
+- Server: `app/suggestions.py`, one new table. Existing databases get it at
+  the first start; an older server ignores it.
+- App: `packages/core/lib/src/sync/suggestions.dart` (checks what the server
+  sends), `SyncService` and `SuggestedHosts` in `app/lib/ui/hosts.dart`.
+- Not with Google Drive sync, which has no server to hold a list.
+
+## Exporting a private key (December 2026)
+
+A saved credential's key can be saved as a file (Vault, "Export private
+key"), on Android and Windows. Every export asks again, also while the app is
+unlocked: the fingerprint where fingerprint unlock is on, otherwise or when
+that fails the master passphrase (`confirmOwner`). The check has its own path
+and changes neither the lock nor the fingerprint setting. The file has no
+passphrase, and the app says so first. It goes straight to the place the user
+picks; the app writes no copy of its own.
+
+## Windows app (December 2026)
+
+Finished on branch `claude/windows-app-t6b8zs`, for release as
+`windows-v0.3.0`: test builds up to 0.2.1 are installed on PCs, and the
+updater only offers a higher version.
+
+Fixed or added since 0.1.0:
+
+- The Visual C++ runtime ships next to the exe. 0.1.0 did not start on a PC
+  that lacked it.
+- One running copy; a second start brings the window forward. The window
+  reopens where it was, has a smallest size, the name "SSH Sync" and a title
+  bar in the app's theme.
+- Closing the window asks when sessions are open, and ends them cleanly.
+- Terminal keys follow Windows Terminal: Ctrl+C copies a selection and
+  otherwise interrupts, Ctrl+V and Shift+Insert paste with the paste checks
+  (Ctrl+V used to skip them), Ctrl+A reaches the shell, Alt+key and Ctrl with
+  punctuation send the right codes, Shift+PgUp/PgDn scroll back, Alt+F4
+  closes. Session shortcuts work from anywhere in the window. The list is in
+  Settings.
+- Copied secrets stay out of clipboard history (Win+V) and cloud clipboard,
+  and are cleared when the app closes.
+- RSA 4096 keys come from Windows itself instead of slow Dart code.
+- Installer: closes a running copy, removes files a new version no longer
+  has, shows up properly in the Apps list, and on uninstall asks before
+  touching the vault (kept by default).
+- Free and Pro: everything is free on Windows for now. The split is built but
+  switched off; `store/billing.md`, "Windows", lists what is set aside for
+  Pro. It goes on only when the owner says so.
+
+Checked on every push by two CI jobs on a real Windows machine:
+`windows-app` drives the app (`app/integration_test/windows_test.dart`), and
+`windows-installer` installs 0.1.0, updates it the way the updater does,
+uses the app with real key presses, uninstalls and installs again
+(`tests/windows/installed_app.ps1`). Both keep screenshots.
+
+Still needs a real PC: SmartScreen's warning for an unsigned installer,
+Win+L with a real lock screen, high-DPI and several monitors, Google Drive
+sign-in (needs the desktop client id, `store/CHECKLIST.md`), and the first
+update from one published release to the next.
+
+Not built: Chinese/Japanese/Korean input methods in the terminal (dead keys
+and AltGr work), Windows Hello unlock, code signing (costs
+money).
 
 ## Play Store release prep (December 2026)
 
@@ -38,7 +110,7 @@ owner: Play Console account, upload key and secrets.
 SSH Sync Pro (Play build only): Play Billing with monthly, yearly and
 lifetime plans, checked on the device; sync is gated behind Pro (connect,
 join, add device and the sync engine); a paywall screen with restore; a Pro
-row in Settings. Sideloaded and Windows builds stay fully unlocked. Tested
+row in Settings. Sideloaded builds stay fully unlocked. Tested
 with unit tests (core `pro_test.dart`) and widget tests of the gate
 (`app/test/pro_test.dart`); a real purchase needs the Play Console products
 and a closed-testing build. Prices, product ids, the verification choice
@@ -149,9 +221,6 @@ Total: 110 core tests, 51 server tests, 2 app tests.
   notification, biometric unlock through the Keystore, FLAG_SECURE, the
   sensitive-clipboard flag, QR scanning, the on-screen keyboard and extra-keys
   row, Doze behaviour.
-- Anything Windows-specific at run time: idle and Win+L auto-lock, the
-  built-in updater, DPAPI storage, PuTTY
-  registry import, the installer.
 - Whether sessions survive swiping the app out of recents on Android, now
   that the engine is cached (built December 5). Some phone makers kill the
   whole process anyway; the app tells you on next start if sessions were
@@ -179,7 +248,8 @@ Total: 110 core tests, 51 server tests, 2 app tests.
    twice).
 7. **Desktop typing bypasses the terminal widget's text-input path**, which
    duplicated characters under fast typing. Keys are read directly instead.
-   Side effect: no dead-key/IME composition in the desktop terminal yet.
+   Side effect: no IME composition (Chinese, Japanese, Korean) in the desktop
+   terminal; dead keys and AltGr work.
 8. **`package:flutter/material.dart` is used although Flutter 3.50 deprecates
    it** in favour of `material_ui`: `xterm` 4.0.0 still depends on the old
    library and the two do not mix.
@@ -191,9 +261,6 @@ Total: 110 core tests, 51 server tests, 2 app tests.
 - **Sync through the jump host.** Jump hosts for SSH sessions work. Routing
   the sync HTTP traffic through one is not built; use TLS, WireGuard, or a
   LAN address for the sync server for now.
-- **Windows clipboard-history exclusion.** Copied secrets are cleared after
-  30 seconds on both platforms and flagged sensitive on Android; they can
-  still land in Windows clipboard history (Win+V) if you have it turned on.
 - **Secure memory for keys.** Keys are zeroed on lock but held in ordinary
   Dart memory while unlocked, not in libsodium's guarded allocations.
 - **Automated UI tests** beyond two smoke tests.
@@ -205,8 +272,8 @@ Total: 110 core tests, 51 server tests, 2 app tests.
 - `xterm` 4.0.0 is unmaintained upstream (see PLAN 1.7). It works on Flutter
   3.50 today. The terminal is isolated in `app/lib/ui/terminal.dart` if it
   needs replacing.
-- RSA-4096 generation without Android's native generator (Windows, or if
-  it fails) is pure Dart: a few seconds on a PC.
+- RSA-4096 generation falls back to pure Dart, a few seconds on a PC, if the
+  system's own generator fails.
 - The CI APK (and the app builder's sideload build) keep their own signing;
   the Play bundle is signed with the upload key from secrets.
 - The first Linux run asks for a keyring password; that is the desktop

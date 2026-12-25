@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:sshsync_core/sshsync_core.dart';
@@ -125,8 +127,8 @@ class _CredentialEditorState extends State<CredentialEditor> {
     }
   }
 
-  /// RSA 4096: Android's native generator when it is there (a second or
-  /// two), otherwise pure Dart off the UI thread.
+  /// RSA 4096: Android's or Windows' native generator when it is there (a
+  /// second or two), otherwise pure Dart off the UI thread.
   Future<KeyInfo> _rsa(String comment) async {
     final n = await Native.generateRsa(4096);
     if (n != null) {
@@ -224,6 +226,40 @@ class _CredentialEditorState extends State<CredentialEditor> {
       if (mounted) toast(context, 'Could not install the key.');
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  /// The saved key as a file, for use outside the app. Asks who is there
+  /// every time, and reads the key from the vault only after that.
+  Future<void> _exportPrivate() async {
+    final id = c!.id;
+    if (app.store.get(id)?.get<String>('key_fingerprint') != fingerprint) {
+      return toast(context, 'Save this credential first.');
+    }
+    if (!await confirm(
+        context,
+        'Export private key?',
+        'The file is not protected. Anyone who has it can log in wherever this key is accepted, '
+            'also if the key had a passphrase of its own before you imported it. '
+            'Keep it somewhere safe and delete it when you are done.',
+        action: 'Continue',
+        danger: true)) {
+      return;
+    }
+    if (!mounted || !await confirmOwner(context, 'Confirm it is you', action: 'Export')) return;
+    // Null if the app locked or the key was removed meanwhile.
+    final key = app.unlocked ? app.store.get(id) : null;
+    final pem = key?.get<String>('private_key');
+    if (pem == null || !mounted) return;
+    final bytes = utf8.encode(pem.endsWith('\n') ? pem : '$pem\n');
+    try {
+      final name = 'id_${key!.str('key_type', 'key').replaceAll('ssh-', '')}.pem';
+      final saved = await (saveFileForTests ?? _saveFile)(name, bytes);
+      if (mounted && saved) toast(context, 'Private key saved.');
+    } catch (_) {
+      if (mounted) toast(context, 'Could not save the file.');
+    } finally {
+      zero(bytes);
     }
   }
 
@@ -373,6 +409,11 @@ class _CredentialEditorState extends State<CredentialEditor> {
                             },
                           ),
                           if (c != null)
+                            OutlinedButton.icon(
+                                icon: const Icon(Icons.lock_open, size: 18),
+                                label: const Text('Export private key'),
+                                onPressed: busy ? null : _exportPrivate),
+                          if (c != null)
                             FilledButton.tonalIcon(
                                 icon: const Icon(Icons.upload, size: 18), label: const Text('Install on server'), onPressed: busy ? null : _install),
                           TextButton(
@@ -388,7 +429,7 @@ class _CredentialEditorState extends State<CredentialEditor> {
                         if (c == null)
                           Padding(
                               padding: const EdgeInsets.only(top: 8),
-                              child: Text('Save first to install the key on a server.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12))),
+                              child: Text('Save first to install the key on a server or export it.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12))),
                       ]),
                     ),
                   ),
@@ -400,6 +441,14 @@ class _CredentialEditorState extends State<CredentialEditor> {
       );
   }
 }
+
+/// Tests: where a file goes instead of the system's save screen. True once
+/// it is saved.
+@visibleForTesting
+Future<bool> Function(String name, Uint8List bytes)? saveFileForTests;
+
+Future<bool> _saveFile(String name, Uint8List bytes) async =>
+    await FilePicker.saveFile(fileName: name, bytes: bytes) != null;
 
 extension _Let<T> on T {
   R let<R>(R value) => value;

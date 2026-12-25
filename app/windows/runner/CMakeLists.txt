@@ -7,6 +7,7 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "desktop.cpp"
   "flutter_window.cpp"
   "main.cpp"
   "utils.cpp"
@@ -34,6 +35,10 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+# SetWindowSubclass: dead keys for the terminal.
+target_link_libraries(${BINARY_NAME} PRIVATE "comctl32.lib")
+# RSA key generation (Windows CNG).
+target_link_libraries(${BINARY_NAME} PRIVATE "bcrypt.lib")
 # WTSRegisterSessionNotification: lock the vault when Windows locks.
 target_link_libraries(${BINARY_NAME} PRIVATE "wtsapi32.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
+import '../services.dart';
 import '../theme.dart';
 
 /// Lets the user pick one file and returns its bytes (null if cancelled).
@@ -40,6 +41,82 @@ Future<bool> confirm(BuildContext context, String title, String body,
     ),
   );
   return r ?? false;
+}
+
+/// Asks again who is there, although the app is unlocked: the fingerprint
+/// where fingerprint unlock is on, otherwise (or when that is cancelled or
+/// fails) the master passphrase. False if cancelled, or if the app locked
+/// meanwhile.
+Future<bool> confirmOwner(BuildContext context, String title, {required String action}) async {
+  final app = App.i;
+  if (app.biometricEnabled && await app.checkBiometrics()) return app.unlocked;
+  if (!app.unlocked || !context.mounted) return false;
+  final ok = await showDialog<bool>(context: context, builder: (_) => _PassphraseCheck(title, action));
+  return ok == true && app.unlocked;
+}
+
+class _PassphraseCheck extends StatefulWidget {
+  final String title, action;
+  const _PassphraseCheck(this.title, this.action);
+  @override
+  State<_PassphraseCheck> createState() => _PassphraseCheckState();
+}
+
+class _PassphraseCheckState extends State<_PassphraseCheck> {
+  final pass = TextEditingController();
+  final focus = FocusNode();
+  bool hidden = true, busy = false, wrong = false;
+
+  @override
+  void dispose() {
+    pass.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    if (busy || pass.text.isEmpty) return;
+    setState(() => busy = true);
+    final ok = await App.i.checkPassphrase(pass.text);
+    // Locking closes this dialog, perhaps while the check was running. Then
+    // the answer no longer counts, and there is nothing left to close.
+    if (!mounted || !App.i.unlocked || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    if (ok) return Navigator.pop(context, true);
+    pass.clear();
+    setState(() {
+      busy = false;
+      wrong = true;
+    });
+    // On a PC, clicking the button took the keyboard away from the field.
+    focus.requestFocus();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.title),
+        content: TextField(
+          controller: pass,
+          focusNode: focus,
+          autofocus: true,
+          readOnly: busy,
+          obscureText: hidden,
+          autocorrect: false,
+          enableSuggestions: false,
+          onSubmitted: (_) => _check(),
+          decoration: InputDecoration(
+            labelText: 'Master passphrase',
+            errorText: wrong ? 'That passphrase is wrong.' : null,
+            suffixIcon: IconButton(
+                tooltip: hidden ? 'Show' : 'Hide',
+                icon: Icon(hidden ? Icons.visibility : Icons.visibility_off),
+                onPressed: () => setState(() => hidden = !hidden)),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: busy ? null : _check, child: Text(busy ? 'Checking…' : widget.action)),
+        ],
+      );
 }
 
 /// Asks for one line of text. Returns null if cancelled.

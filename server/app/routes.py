@@ -30,6 +30,7 @@ from .security import (
     now_ms,
     sha256_hex,
 )
+from .suggestions import remove_suggestion, waiting
 
 router = APIRouter()
 log = logging.getLogger("sshsync")
@@ -354,6 +355,35 @@ def revoke_device(target_id: uuid.UUID, request: Request, _: DeviceId):
         if device.revoked_at is None:
             device.revoked_at = now_ms()
     return {"revoked": True}
+
+
+@router.get("/v1/suggested-hosts")
+def suggested_hosts(request: Request, _: DeviceId):
+    """Hosts waiting for the owner. They get on the list only through the CLI."""
+    with request.app.state.db.tx() as s:
+        rows = waiting(s)
+    return {
+        "hosts": [
+            {
+                "id": h.id,
+                "name": h.name,
+                "hostname": h.hostname,
+                "port": h.port,
+                "username": h.username,
+                "login": h.login,
+                "created_at": h.created_at,
+            }
+            for h in rows
+        ]
+    }
+
+
+@router.delete("/v1/suggested-hosts/{suggestion_id}")
+def settle_suggested_host(suggestion_id: uuid.UUID, request: Request, _: DeviceId):
+    """The owner added or dismissed it on a device, so it goes everywhere.
+    `removed` is false when another device was first; that is no error."""
+    with request.app.state.db.tx() as s:
+        return {"removed": remove_suggestion(s, str(suggestion_id))}
 
 
 @router.get("/v1/status")

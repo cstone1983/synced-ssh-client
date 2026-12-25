@@ -7,6 +7,9 @@ library;
 
 import 'dart:convert';
 
+import '../store/schema.dart';
+import '../store/store.dart';
+
 /// Features that need SSH Sync Pro in builds that sell it.
 enum ProFeature {
   /// Sync between devices, through any backend (own server or a cloud).
@@ -17,6 +20,20 @@ enum ProFeature {
 
   /// Saved command snippets.
   snippets,
+
+  /// Port forwards (local, remote and SOCKS). Free on Android.
+  forwards,
+
+  /// Two sessions side by side. Free on Android.
+  splitView;
+
+  /// What Pro unlocks in the Android app. Everything else there is free.
+  static const android = {sync, snippets};
+
+  /// What Pro unlocks in the Windows app, whose free version is basic:
+  /// hosts, tabs, keys, imports and backups. Jump hosts stay free, because
+  /// without its jump host a server can't be reached at all.
+  static const windows = {sync, snippets, forwards, splitView, themes};
 }
 
 /// Prices and product ids, in one place.
@@ -75,6 +92,11 @@ class Entitlement {
 
   bool get lifetime => productId == ProCatalog.lifetimeId;
 
+  /// What a phone tells the other devices of its vault about its purchase;
+  /// see [SharedPro].
+  factory Entitlement.shared(String productId, DateTime confirmedAt) =>
+      Entitlement._(true, productId, false, confirmedAt);
+
   /// Works out the entitlement from what the store reports right now.
   ///
   /// Play only reports subscriptions that are active (including a grace
@@ -128,15 +150,26 @@ class Entitlement {
 /// When [enforced] is false (sideloaded, Windows and test builds, which
 /// have no store), every feature is unlocked. In a Play build the last
 /// entitlement the store confirmed is kept, so Pro keeps working offline.
-/// A subscription that the store has not confirmed for [offlineGrace]
+/// A subscription that the store has not confirmed for [grace]
 /// stops counting until it is checked again; lifetime never lapses.
 class ProGate {
   final bool enforced;
   static const offlineGrace = Duration(days: 14);
 
+  /// The features this build keeps for Pro.
+  final Set<ProFeature> paid;
+
+  /// How long a subscription counts after it was last confirmed.
+  final Duration grace;
+
   Entitlement _entitlement;
 
-  ProGate({required this.enforced, Entitlement cached = Entitlement.none}) : _entitlement = cached;
+  ProGate({
+    required this.enforced,
+    this.paid = ProFeature.android,
+    this.grace = offlineGrace,
+    Entitlement cached = Entitlement.none,
+  }) : _entitlement = cached;
 
   Entitlement get entitlement => _entitlement;
 
@@ -155,8 +188,83 @@ class ProGate {
     if (!e.pro) return false;
     if (e.lifetime) return true;
     final checked = e.checkedAt;
-    return checked != null && now.difference(checked) <= offlineGrace;
+    return checked != null && now.difference(checked) <= grace;
   }
 
-  bool allows(ProFeature feature, DateTime now) => isPro(now);
+  bool allows(ProFeature feature, DateTime now) => !paid.contains(feature) || isPro(now);
+}
+
+/// One Pro for both apps: a purchase made on Android also counts on Windows.
+///
+/// There is no account system. A phone that has Pro writes that into the
+/// vault, as an ordinary setting record, sealed and synced like every other
+/// record, and the Windows app reads it there. Each phone or tablet writes
+/// only its own record, so two of them never conflict and one without Pro
+/// can't switch off the other's.
+///
+/// The record says which product and when Google Play last confirmed it.
+/// Lifetime never lapses. A subscription counts for [grace] after that, so
+/// the phone has to open and sync about once a month; when it ends, the
+/// phone says so with its last sync.
+///
+/// Someone who edits their own vault can fake this, as someone with a
+/// patched phone can fake the purchase itself (store/billing.md). It can't
+/// touch anyone else.
+class SharedPro {
+  static const settingKey = 'pro';
+  static const grace = Duration(days: 30);
+
+  /// How often a phone renews the date in its record. Each write is synced
+  /// to every device, so not on every start.
+  static const renewEvery = Duration(days: 1);
+
+  static String _id(Store store) => store.vault.deterministicId('setting|$settingKey|${store.deviceId}');
+
+  /// On a device that asked the store: tells the vault what it found. Does
+  /// nothing when there is nothing new to say. The vault must be unlocked.
+  static bool publish(Store store, Entitlement e) {
+    final checked = e.checkedAt;
+    if (checked == null) return false; // The store has not answered yet.
+    final old = _read(store.get(_id(store)));
+    if (!e.pro && (old == null || old.product == null)) return false;
+    if (e.pro && old != null && old.product == e.productId && checked.difference(old.checked) < renewEvery) {
+      return false;
+    }
+    store.put(
+      RecordType.setting,
+      id: _id(store),
+      {
+        'key': settingKey,
+        'value': {'product': e.pro ? e.productId : null, 'checked': checked.toUtc().toIso8601String()},
+      },
+    );
+    return true;
+  }
+
+  /// The best Pro any phone has put in this vault, or [Entitlement.none].
+  static Entitlement find(Store store) {
+    ({String? product, DateTime checked})? best;
+    for (final r in store.list(RecordType.setting)) {
+      if (!isRecord(r.type, r.fields)) continue;
+      final p = _read(r);
+      if (p == null || p.product == null) continue;
+      if (p.product == ProCatalog.lifetimeId) return Entitlement.shared(p.product!, p.checked);
+      if (best == null || p.checked.isAfter(best.checked)) best = p;
+    }
+    return best == null ? Entitlement.none : Entitlement.shared(best.product!, best.checked);
+  }
+
+  /// Whether a record is one of these, for a device that isn't syncing and
+  /// only looks for them.
+  static bool isRecord(String type, Map<String, dynamic> fields) =>
+      type == RecordType.setting && fields['key'] == settingKey;
+
+  static ({String? product, DateTime checked})? _read(Rec? r) {
+    final v = r?.fields['value'];
+    if (v is! Map) return null;
+    final product = v['product'], checked = DateTime.tryParse('${v['checked']}');
+    if (checked == null) return null;
+    final known = product == ProCatalog.lifetimeId || product == ProCatalog.subscriptionId;
+    return (product: known ? product as String : null, checked: checked);
+  }
 }

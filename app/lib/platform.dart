@@ -7,7 +7,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 
 /// Small native helpers. Android: screenshots and the clipboard. Windows:
-/// idle time and the Windows lock screen (app/windows/runner).
+/// idle time, the Windows lock screen, the clipboard, RSA keys and the title
+/// bar (app/windows/runner).
 class Native {
   static const _ch = MethodChannel('sshsync/platform');
 
@@ -20,8 +21,24 @@ class Native {
     if (!Platform.isWindows) return;
     _ch.setMethodCallHandler((call) async {
       if (call.method == 'sessionLocked') onSessionLocked?.call();
+      if (call.method == 'deadKey') deadKeyPressed();
       return null;
     });
+  }
+
+  static DateTime? _deadKey;
+
+  /// Windows: the next key event is a dead key, one that only adds an accent
+  /// to the letter after it.
+  static void deadKeyPressed() => _deadKey = DateTime.now();
+
+  /// Whether this key event is a dead key. Flutter gives it the accent as its
+  /// character, though nothing has been typed yet. The notice comes right
+  /// before the event; an old one was for a key some other field took.
+  static bool takeDeadKey() {
+    final at = _deadKey;
+    _deadKey = null;
+    return at != null && DateTime.now().difference(at) < const Duration(milliseconds: 200);
   }
 
   /// Windows: seconds since the last keyboard or mouse input anywhere on
@@ -57,11 +74,19 @@ class Native {
     } catch (_) {}
   }
 
-  /// Android: an RSA key made by the platform's native crypto, as its
+  /// Windows: colour the title bar like the app's own theme.
+  static Future<void> setDarkTitleBar(bool dark) async {
+    if (!Platform.isWindows) return;
+    try {
+      await _ch.invokeMethod('setDarkTitleBar', dark);
+    } catch (_) {}
+  }
+
+  /// Android and Windows: an RSA key made by the platform's native crypto, as its
   /// numbers (big-endian): n, e, d, p, q. Null elsewhere or on failure, and
   /// the caller falls back to the slower pure-Dart generator.
   static Future<Map<String, Uint8List>?> generateRsa(int bits) async {
-    if (!Platform.isAndroid) return null;
+    if (!Platform.isAndroid && !Platform.isWindows) return null;
     try {
       final m = await _ch.invokeMapMethod<String, Uint8List>('generateRsa', bits)
           .timeout(const Duration(minutes: 2));
@@ -74,19 +99,47 @@ class Native {
   /// Copies a secret. On Android 13+ it is flagged sensitive so the system
   /// does not preview it. Cleared after 30 seconds if still on the clipboard.
   /// On Android the app clears it itself, even from the background, where
-  /// it may no longer read the clipboard to check.
+  /// it may no longer read the clipboard to check. On Windows it is marked
+  /// so clipboard history (Win+V) and cloud clipboard don't keep it.
   static Future<void> copySecret(String text) async {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isWindows) {
       try {
         await _ch.invokeMethod('copySensitive', text);
+        if (Platform.isAndroid) return;
+        _clearLater(text);
         return;
       } catch (_) {}
     }
     await Clipboard.setData(ClipboardData(text: text));
-    Timer(const Duration(seconds: 30), () async {
+    _clearLater(text);
+  }
+
+  /// The secret this app put on the clipboard and has not cleared yet.
+  static String? _copied;
+  static Timer? _clearTimer;
+
+  static void _clearLater(String text) {
+    _copied = text;
+    _clearTimer?.cancel();
+    _clearTimer = Timer(const Duration(seconds: 30), clearCopiedSecret);
+  }
+
+  /// Desktop: takes a copied secret off the clipboard, if it is still there.
+  /// Also called when the app closes, since the timer ends with it.
+  static Future<void> clearCopiedSecret() async {
+    final text = _copied;
+    _copied = null;
+    _clearTimer?.cancel();
+    if (text == null) return;
+    try {
       final cur = await Clipboard.getData(Clipboard.kTextPlain);
-      if (cur?.text == text) await Clipboard.setData(const ClipboardData(text: ''));
-    });
+      if (cur?.text != text) return;
+      if (Platform.isWindows) {
+        await _ch.invokeMethod('clearClipboard');
+      } else {
+        await Clipboard.setData(const ClipboardData(text: ''));
+      }
+    } catch (_) {}
   }
 }
 

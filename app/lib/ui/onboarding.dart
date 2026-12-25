@@ -226,7 +226,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   context,
                   MaterialPageRoute<void>(
                       // Joining another device's vault is sync, which is Pro in the Play build.
-                      builder: (_) => App.i.sync.allowed ? const JoinScreen(firstRun: true, drive: true) : const ProScreen(reason: ProFeature.sync))),
+                      builder: (_) => App.i.sync.connectable ? const JoinScreen(firstRun: true, drive: true) : const ProScreen(reason: ProFeature.sync))),
           child: const Text('I already have a vault on another device'),
         ),
       ]);

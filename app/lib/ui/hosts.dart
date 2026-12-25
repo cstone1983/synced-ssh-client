@@ -7,6 +7,7 @@ import 'package:win32_registry/win32_registry.dart';
 import '../services.dart';
 import '../theme.dart';
 import 'dialogs.dart';
+import 'pro.dart';
 import 'terminal.dart';
 import 'vault.dart';
 
@@ -74,7 +75,10 @@ class _HostsPaneState extends State<HostsPane> {
     final messenger = ScaffoldMessenger.of(context);
     final target = t, username = user;
     messenger.showSnackBar(SnackBar(
-      duration: const Duration(seconds: 12),
+      // On a PC it would stay over the New host button until closed. Long
+      // enough to check a host key and type a password first.
+      persist: Platform.isAndroid,
+      duration: const Duration(seconds: 30),
       content: Text('Connecting to ${t.host}'),
       action: SnackBarAction(
         label: 'Save this host',
@@ -251,6 +255,9 @@ class _HostsPaneState extends State<HostsPane> {
     final loose = hosts.where((h) => !groups.containsKey(h.get<String>('group_id')) && !h.flag('pinned')).toList();
     if (loose.isNotEmpty) sections.add(('__none', sections.isEmpty ? 'Hosts' : 'Ungrouped', loose));
 
+    // Not while searching or selecting: those are about saved hosts.
+    final waiting = q.isEmpty && selected == null ? app.sync.suggestions : const <SuggestedHost>[];
+
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
@@ -325,7 +332,7 @@ class _HostsPaneState extends State<HostsPane> {
               ]),
       ),
       Expanded(
-        child: sections.isEmpty
+        child: sections.isEmpty && waiting.isEmpty
             ? Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
@@ -334,6 +341,7 @@ class _HostsPaneState extends State<HostsPane> {
                 ),
               )
             : ListView(padding: const EdgeInsets.only(bottom: 88, top: 4), children: [
+                if (waiting.isNotEmpty) SuggestedHosts(waiting),
                 for (final (id, title, list) in sections) ...[
                   InkWell(
                     onTap: () => setState(() => collapsed.contains(id) ? collapsed.remove(id) : collapsed.add(id)),
@@ -353,6 +361,159 @@ class _HostsPaneState extends State<HostsPane> {
                 ],
               ]),
       ),
+    ]);
+  }
+}
+
+/// Hosts waiting on the sync server for a yes or no. Nothing of them is in the
+/// vault yet. The whole address and the login that would be used on it are
+/// shown together: that pair is what the user agrees to.
+class SuggestedHosts extends StatefulWidget {
+  final List<SuggestedHost> hosts;
+  const SuggestedHosts(this.hosts, {super.key});
+  @override
+  State<SuggestedHosts> createState() => _SuggestedHostsState();
+}
+
+class _SuggestedHostsState extends State<SuggestedHosts> {
+  /// What the user picked. The key holds the address as well, so a choice
+  /// made for one address never carries over to another.
+  final _picked = <String, SuggestedLogin>{};
+  String _key(SuggestedHost s) => '${s.id}|${s.address}|${s.login}';
+
+  App get app => App.i;
+
+  /// The login as it stands, or null when the user has to pick one: the
+  /// suggestion names a login that isn't here, or that several share.
+  SuggestedLogin? _login(SuggestedHost s) {
+    final picked = _picked[_key(s)];
+    if (picked != null && !(picked is SavedLogin && app.store.get(picked.id) == null)) return picked;
+    if (s.login.isEmpty) return s.username.isEmpty ? const NoLogin() : const AskForPassword();
+    final named = app.loginsNamed(s.login);
+    return named.length == 1 ? SavedLogin(named.single.id) : null;
+  }
+
+  static String _kind(Rec c) => [
+        if (c.str('private_key').isNotEmpty) 'key',
+        if (c.str('password').isNotEmpty) 'saved password',
+        if (c.str('private_key').isEmpty && c.str('password').isEmpty) 'asks for the password',
+      ].join(' and ');
+
+  Future<void> _pick(SuggestedHost s) async {
+    final v = await showDialog<SuggestedLogin>(
+      context: context,
+      builder: (c) => SimpleDialog(title: Text('Login for ${s.name}'), children: [
+        for (final r in app.credentials)
+          SimpleDialogOption(
+              onPressed: () => Navigator.pop(c, SavedLogin(r.id)),
+              child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(r.str('label')),
+                  subtitle: Text('${r.str('username')} · ${_kind(r)}'))),
+        if (s.username.isNotEmpty)
+          SimpleDialogOption(
+              onPressed: () => Navigator.pop(c, const AskForPassword()),
+              child: ListTile(contentPadding: EdgeInsets.zero, title: const Text('Ask for the password'), subtitle: Text(s.username))),
+        SimpleDialogOption(
+            onPressed: () => Navigator.pop(c, const NoLogin()),
+            child: const ListTile(contentPadding: EdgeInsets.zero, title: Text('No login yet'))),
+      ]),
+    );
+    if (v != null && mounted) setState(() => _picked[_key(s)] = v);
+  }
+
+  void _add(SuggestedHost s, SuggestedLogin login) {
+    final id = app.addSuggestedHost(s, login);
+    final nav = Navigator.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 6),
+        content: Text('Added ${s.name}'),
+        action: SnackBarAction(
+          label: 'Edit',
+          onPressed: () {
+            final host = App.i.unlocked ? App.i.store.get(id) : null;
+            if (host != null) nav.push(MaterialPageRoute<void>(builder: (_) => HostEditor(host: host)));
+          },
+        ),
+      ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hosts = widget.hosts;
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: scheme.primary)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.playlist_add, size: 20, color: scheme.primary),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Text('${hosts.length} new host${hosts.length == 1 ? '' : 's'}', style: Theme.of(context).textTheme.titleSmall)),
+          ]),
+          const SizedBox(height: 4),
+          Text('Suggested on your sync server. Check the address and login before you add.',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+          for (final (i, s) in hosts.indexed) ...[
+            if (i > 0) const Divider(height: 1),
+            const SizedBox(height: 10),
+            _entry(s, scheme),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Widget _entry(SuggestedHost s, ColorScheme scheme) {
+    final login = _login(s);
+    final saved = login is SavedLogin ? app.store.get(login.id) : null;
+    // The username a connection would really use.
+    final user = switch (login) { SavedLogin() => saved?.str('username') ?? '', AskForPassword() => s.username, _ => '' };
+    final have = app.hostAt(s.hostname, s.port);
+    final several = s.login.isNotEmpty && app.loginsNamed(s.login).length > 1;
+    final quiet = TextStyle(fontSize: 12, color: scheme.onSurfaceVariant), alert = quiet.copyWith(color: scheme.tertiary);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(s.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+      const SizedBox(height: 2),
+      // Never cut short, and always left to right.
+      Text(s.addressAs(login == null ? s.username : user),
+          textDirection: TextDirection.ltr, style: const TextStyle(fontFamily: mono, fontSize: 13)),
+      if (have != null) Text('You already have this address, as "${have.str('nickname', have.str('hostname'))}".', style: alert),
+      InkWell(
+        onTap: () => _pick(s),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(children: [
+            Icon(Icons.key_outlined, size: 16, color: login == null ? scheme.tertiary : scheme.onSurfaceVariant),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(switch (login) {
+                null => 'Pick a login',
+                SavedLogin() => saved == null ? 'Pick a login' : '${saved.str('label')} (${_kind(saved)})',
+                AskForPassword() => 'Asks for the password',
+                NoLogin() => 'No login yet',
+              }),
+            ),
+            const Icon(Icons.arrow_drop_down, size: 20),
+          ]),
+        ),
+      ),
+      if (login == null) Text('${several ? 'Several logins here are' : 'No login here is'} called "${s.login}".', style: alert),
+      if (saved != null && s.username.isNotEmpty && user != s.username)
+        Text('This login signs in as $user, not as ${s.username}.', style: alert),
+      if (saved != null && saved.str('password').isNotEmpty)
+        Text('Its saved password goes to this address when you connect.', style: quiet),
+      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+        TextButton(onPressed: () => app.sync.settleSuggestion(s.id), child: const Text('Dismiss')),
+        const SizedBox(width: 8),
+        FilledButton.tonal(onPressed: login == null ? null : () => _add(s, login), child: const Text('Add')),
+      ]),
     ]);
   }
 }
@@ -839,6 +1000,13 @@ class _HostEditorState extends State<HostEditor> {
                   value: f['legacy_algorithms'] == true,
                   onChanged: (v) => setState(() => f['legacy_algorithms'] = v)),
               label('Port forwards'),
+              if (!app.pro.allows(ProFeature.forwards))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(forwards.isEmpty ? 'Reach web pages and databases behind this server' : 'These are kept, but only run with Pro.'),
+                  trailing: const ProBadge(),
+                  onTap: () => showPro(context, ProFeature.forwards),
+                ),
               for (var i = 0; i < forwards.length; i++)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -847,10 +1015,11 @@ class _HostEditorState extends State<HostEditor> {
                   onTap: () => _editForward(i),
                   trailing: IconButton(tooltip: 'Remove', icon: const Icon(Icons.close), onPressed: () => setState(() => forwards.removeAt(i))),
                 ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(icon: const Icon(Icons.add, size: 18), label: const Text('Add forward'), onPressed: _editForward),
-              ),
+              if (app.pro.allows(ProFeature.forwards))
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(icon: const Icon(Icons.add, size: 18), label: const Text('Add forward'), onPressed: _editForward),
+                ),
             ]),
           ),
         ),

@@ -7,6 +7,7 @@
 #include <flutter/method_channel.h>
 
 #include <memory>
+#include <optional>
 
 #include "win32_window.h"
 
@@ -31,10 +32,24 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
-  // "sshsync/platform": idle time for auto-lock, and a "sessionLocked" call
-  // to Dart when Windows locks.
+  // "sshsync/platform": idle time for auto-lock and the like, and calls to
+  // Dart when Windows locks ("sessionLocked") and before a dead key ("deadKey").
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
   bool session_notifications_ = false;
+
+  // The window has been on screen, so its position is worth remembering.
+  bool shown_ = false;
+
+  // Title bar colour set by the app's theme, rather than Windows' own.
+  std::optional<bool> dark_title_bar_;
+  void ApplyTitleBar();
+
+  static LRESULT CALLBACK ViewProc(HWND view, UINT message, WPARAM wparam,
+                                   LPARAM lparam, UINT_PTR id, DWORD_PTR self);
+
+  void HandleMethodCall(
+      const flutter::MethodCall<flutter::EncodableValue>& call,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

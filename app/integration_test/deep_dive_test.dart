@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:sshsync/main.dart' as app_main;
 import 'package:sshsync/ui/terminal.dart';
+import 'package:sshsync/ui/vault.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 import 'package:xterm/xterm.dart';
 
@@ -901,6 +902,41 @@ Future<void> keys() async {
     await closeAllSessions();
   }, needs: ready);
 
+  await step('Keys', 'Export the private key: asks for the passphrase again, and the file logs in', () async {
+    // Android's own save screen is left out: the file comes here instead.
+    String? pem;
+    saveFileForTests = (name, bytes) async {
+      note('saved as $name');
+      pem = utf8.decode(List.of(bytes));
+      return true;
+    };
+    try {
+      await nav('Vault');
+      await tap(find.text('CI password'));
+      await tap(find.text('Export private key'));
+      await shot('export key warning');
+      await tapDialog('Continue');
+      await enterField('Master passphrase', 'not-my-passphrase');
+      await tapDialog('Export', settleMs: 1500);
+      await waitFor(find.text('That passphrase is wrong.'), timeout: const Duration(seconds: 30));
+      await shot('export key wrong passphrase');
+      check(pem == null, 'exported with a wrong passphrase');
+      await enterField('Master passphrase', master);
+      await tapDialog('Export', settleMs: 1500);
+      await waitUntil(() => pem != null, 'the exported key', timeout: const Duration(seconds: 30));
+    } finally {
+      saveFileForTests = null;
+    }
+    await back();
+    final s = app.sessions.open(ConnectSpec(
+        label: 'exported', host: runner, port: sshPort, username: sshUser, authOrder: AuthOrder.keyOnly, privateKeyPem: pem));
+    currentSession.value = s.id;
+    await nav('Sessions');
+    await waitConnected(s);
+    check((await run(s, 'echo EXPORTED-KEY')).contains('EXPORTED-KEY'), 'the exported key gave no shell');
+    await closeAllSessions();
+  }, needs: ['Generate an Ed25519 key, install it, switch to key only']);
+
   await step('Keys', 'Generate an RSA 4096 key', () async {
     await nav('Vault');
     await tap(find.widgetWithText(FloatingActionButton, 'Credential'));
@@ -1320,6 +1356,39 @@ Future<void> syncDeepDive() async {
     await nav('Hosts');
     await waitFor(find.text('Tablet host'), timeout: const Duration(seconds: 20));
     await shot('host from the other device');
+  }, needs: both);
+
+  await step('Sync', 'Hosts suggested on the server wait for Add or Dismiss', () async {
+    Future<String> server(String command) async {
+      final r = await control('/exec/sshsync-test', method: 'POST', body: 'sshsync $command');
+      check(r['code'] == 0, 'sshsync $command: $r');
+      return '${r['out']}';
+    }
+
+    await server("suggest-host --name 'Suggested NAS' --address 192.0.2.20 --port 2222 --login 'ci password'");
+    await server("suggest-host --name 'Not mine' --address other.example");
+    await nav('Sync');
+    await syncNowUi();
+    await nav('Hosts');
+    await waitFor(find.text('2 new hosts'), timeout: const Duration(seconds: 20));
+    check(find.text('$sshUser@192.0.2.20:2222').evaluate().isNotEmpty, 'the full address is not shown');
+    check(!app.hosts.any((h) => h.str('nickname') == 'Suggested NAS'), 'in the vault before a tap');
+    await shot('suggested hosts');
+    await tap(find.text('Add').first);
+    final nas = app.hosts.where((h) => h.str('nickname') == 'Suggested NAS').firstOrNull;
+    check(nas != null && nas.integer('port') == 2222, 'Add did not save it');
+    check(ConnectSpec.fromHost(app.store, nas!).password == sshPassword, 'it is not linked to the saved login');
+    await waitFor(find.text('1 new host'));
+    await tap(find.text('Dismiss').first);
+    await waitGone(find.text('1 new host'));
+    await shot('suggested host added');
+    await waitUntil(() => app.store.pendingCount == 0, 'the new host to upload', timeout: const Duration(seconds: 40));
+    await sleep(1500);
+    final left = await server('suggested-hosts');
+    check(left.contains('No hosts are waiting'), 'still on the server: $left');
+    await bSync();
+    check(bStore!.list(RecordType.host).any((h) => h.str('hostname') == '192.0.2.20'), 'the other device did not get it');
+    check(!bStore!.list(RecordType.host).any((h) => h.str('hostname') == 'other.example'), 'the dismissed one was added');
   }, needs: both);
 
   await step('Sync', 'Same field edited on both: conflict to review', () async {

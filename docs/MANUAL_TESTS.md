@@ -32,6 +32,7 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] Type `exit`: the session ends and does not reconnect. Lock and unlock: the app opens on the session you were in.
 - [ ] Android: hardware keyboard types correctly, including Ctrl combinations.
 - [ ] Windows: Ctrl+Tab / Ctrl+Shift+Tab switch tabs, Ctrl+Shift+W closes, Ctrl+Shift+T focuses quick connect, split view shows two sessions.
+- [ ] Windows: Ctrl+C with text selected copies it and does not interrupt; Ctrl+V pastes and asks before several lines; Alt+F4 with a session open asks first.
 - [ ] Windows: type quickly and with AltGr characters (`@`, `{`, `|` on non-US layouts): no doubled or missing characters.
 
 ## Background and reconnect (Android)
@@ -48,6 +49,7 @@ logic; this covers what only a device can show. Tick each box per platform.
 
 ## Vault
 - [ ] Import an OpenSSH key (encrypted and not) and a PuTTY `.ppk`; copy/export the public key.
+- [ ] Vault > a credential with a key > Export private key: it warns, asks for the master passphrase although the app is unlocked, and refuses a wrong one. Cancel anywhere saves nothing. The saved file logs in from another SSH client (`ssh -i`). Android with fingerprint unlock on: asks for the fingerprint, and for the passphrase if that is cancelled.
 - [ ] Android: "RSA 4096 (older servers)" makes a key in a few seconds, and a server accepts it (`ssh-copy-id`, then log in).
 - [ ] Auto-lock: set 1 minute, background the app for 2 minutes: locked on return, sessions still running.
 - [ ] Biometric unlock on Android (fingerprint). Windows: there is no Windows Hello switch in Settings or on the unlock screen.
@@ -61,6 +63,7 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] Export a backup, erase the device, create a new vault, import the backup: everything returns.
 
 ## Sync
+- [ ] On the server run `sshsync suggest-host --name Test --address 192.0.2.1 --user me`. Within a minute, or after Sync now, both devices show "1 new host" with the full address. Dismiss on one: gone on both. Suggest again and Add: the host is there on both, with no saved password. Suggest one with `--login` and the name of a saved login: it is already picked, and can be changed before Add.
 - [ ] Telegram code: on device A enter only the server address, tap "Send code to Telegram"; the code arrives in Telegram naming the device; type it and Connect. A second tap within a minute still works; a fourth is refused as too many.
 - [ ] Connect device A to the server. Add device B by QR and once more by typing the three values.
 - [ ] Host added on A appears on B within about a minute, or at once with "Sync now".
@@ -83,6 +86,13 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] Delete the hidden data in Drive's Manage apps: A says the Drive data was deleted; "Upload again" brings it back and B picks it up.
 - [ ] "Delete SSH Sync data from Google Drive": the hidden data is gone; A stops syncing and keeps everything.
 - [ ] Windows: the browser opens Google's page; after allowing it, the app connects. Restart the app: no new sign-in is asked.
+
+## Windows install and window
+- [ ] The installer from GitHub: Windows shows "Windows protected your PC" (it is not signed). More info > Run anyway installs it.
+- [ ] Move and resize the window, close it, open it: same place and size. On a second monitor, then with that monitor unplugged: it opens on the one that is left.
+- [ ] At 125% or 150% display scaling, and when dragged between monitors with different scaling, text stays sharp.
+- [ ] Copy a password in the app, press Win+V: it is not in the history.
+- [ ] Uninstall from Settings > Apps: it asks whether to delete the vault too. No, install again: the vault is there.
 
 ## Windows lock and updates
 - [ ] Auto-lock 1 minute, window in front, no mouse or keyboard for 2 minutes: the vault locks; open sessions keep running.
