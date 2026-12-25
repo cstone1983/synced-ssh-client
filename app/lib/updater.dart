@@ -6,8 +6,8 @@ import 'dart:typed_data';
 import 'package:pointycastle/digests/sha256.dart';
 
 /// The running Windows build's version. CI passes it with
-/// --dart-define=APP_VERSION=... (the windows-v tag, or pubspec's version on
-/// branch builds). A local `flutter run` has none.
+/// --dart-define=APP_VERSION=... (pubspec's version, or that of a windows-v tag
+/// made by hand). A local `flutter run` has none.
 const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
 
 bool get isDevBuild => !RegExp(r'^\d+(\.\d+)*').hasMatch(appVersion);
