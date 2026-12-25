@@ -138,7 +138,8 @@ func forward(l net.Listener, to string) {
 				return
 			}
 			defer far.Close()
-			go func() { io.Copy(far, c); far.Close() }()
+			// Only this direction ends: the answer may still be on its way.
+			go func() { io.Copy(far, c); far.(*net.TCPConn).CloseWrite() }()
 			io.Copy(c, far)
 		}()
 	}

@@ -580,7 +580,8 @@ AllowUsers $user
       final log = <String>[];
       final conn = await sshConnect(spec(), mgr.knownHosts, prompts, dial: dial(log));
       conn.close();
-      expect((log, conn.viaVpn), (['direct'], false));
+      expect(log, ['direct']);
+      expect(conn.viaVpn, isFalse);
     });
 
     test('another machine there: nothing is asked or sent, and the VPN is used', () async {
@@ -591,7 +592,8 @@ AllowUsers $user
       final conn = await sshConnect(spec(), mgr.knownHosts, prompts,
           dial: dial(log, beforeVpn: () => mgr.knownHosts.trust('127.0.0.1', port, 'ssh-ed25519', right)));
       conn.close();
-      expect((log, conn.viaVpn), (['direct', 'vpn'], true));
+      expect(log, ['direct', 'vpn']);
+      expect(conn.viaVpn, isTrue);
       expect(prompts.hostKeyQuestions, isEmpty);
     });
 

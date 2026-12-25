@@ -30,9 +30,12 @@ void openVpnScreen(BuildContext context) {
 class VpnSwitch extends StatelessWidget {
   const VpnSwitch({super.key});
   @override
-  Widget build(BuildContext context) => Switch(
-        value: App.i.vpn.on && App.i.vpn.paused == null,
-        onChanged: (v) => v ? turnOnVpn(context) : App.i.vpn.turnOff(),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: App.i,
+        builder: (context, _) => Switch(
+          value: App.i.vpn.on && App.i.vpn.paused == null,
+          onChanged: (v) => v ? turnOnVpn(context) : App.i.vpn.turnOff(),
+        ),
       );
 }
 
@@ -453,9 +456,10 @@ class _VpnEditorState extends State<VpnEditor> {
 class VpnPausedBanner extends StatelessWidget {
   const VpnPausedBanner({super.key});
   @override
-  Widget build(BuildContext context) {
-    final vpn = App.i.vpn;
-    final paused = vpn.paused;
+  Widget build(BuildContext context) => ListenableBuilder(listenable: App.i, builder: (context, _) => _banner(context));
+
+  Widget _banner(BuildContext context) {
+    final paused = App.i.vpn.paused;
     if (paused == null) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
     return Padding(

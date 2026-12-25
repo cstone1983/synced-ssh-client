@@ -101,7 +101,9 @@ void main() {
     await tap(tester, find.widgetWithText(FilledButton, 'Save'));
     final c = app.store.vpns.single;
     expect((c.publicKey, c.privateKey, c.serverKey), (key('a'), key('p'), key('s')));
-    expect((c.endpoint, c.domains, c.networks), ('home.example.com:51820', ['lan.test'], ['198.51.100.0/24']));
+    expect(c.endpoint, 'home.example.com:51820');
+    expect(c.domains, ['lan.test']);
+    expect(c.networks, ['198.51.100.0/24']);
     await tap(tester, find.byType(Switch));
     expect(app.vpn.on, isTrue);
     expect(find.text('Used by this device'), findsOneWidget);
