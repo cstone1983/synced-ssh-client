@@ -27,9 +27,10 @@ import (
 	"time"
 
 	"golang.org/x/crypto/curve25519"
-	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun/netstack"
+
+	"sshsync.dev/homevpn/udp"
 )
 
 // Config is one device's side of the tunnel. Endpoint is an address, not a
@@ -205,7 +206,7 @@ func Start(c Config) (*Tunnel, error) {
 		return nil, errors.New("no network stack")
 	}
 	// Silent: the library's own log lines name peers and addresses.
-	m := &meter{Bind: conn.NewDefaultBind()}
+	m := &meter{Bind: udp.New()}
 	dev := device.NewDevice(tun, m, device.NewLogger(device.LogLevelSilent, ""))
 	if err := dev.IpcSet(uapi.String()); err != nil {
 		dev.Close()

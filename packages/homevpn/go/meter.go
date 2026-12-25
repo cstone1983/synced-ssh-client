@@ -2,10 +2,7 @@ package main
 
 import (
 	"encoding/binary"
-	"errors"
-	"runtime"
 	"sync"
-	"syscall"
 	"time"
 
 	"golang.zx2c4.com/wireguard/conn"
@@ -59,12 +56,6 @@ func (m *meter) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 	for i, fn := range fns {
 		fns[i] = func(packets [][]byte, sizes []int, eps []conn.Endpoint) (int, error) {
 			n, err := fn(packets, sizes, eps)
-			for bad := 0; isRefusal(err); bad++ {
-				if bad >= 10 {
-					time.Sleep(100 * time.Millisecond)
-				}
-				n, err = fn(packets, sizes, eps)
-			}
 			for i := 0; i < n && err == nil; i++ {
 				m.received(packets[i][:sizes[i]])
 			}
@@ -72,15 +63,6 @@ func (m *meter) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 		}
 	}
 	return fns, port, err
-}
-
-// isRefusal is true for what Windows reports on the next read when a packet
-// that was sent met a closed door, for example a router that is restarting.
-// WireGuard takes such an error for the end of the socket, and the tunnel
-// would stay deaf from then on. A closed socket is another error.
-func isRefusal(err error) bool {
-	var no syscall.Errno
-	return runtime.GOOS == "windows" && errors.As(err, &no)
 }
 
 func (m *meter) received(b []byte) {

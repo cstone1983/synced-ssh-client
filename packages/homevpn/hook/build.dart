@@ -74,8 +74,8 @@ void main(List<String> args) => build(args, (input, output) async {
           linkMode: DynamicLoadingBundled(),
           file: file));
       output.dependencies.addAll([
-        for (final f in source.listSync())
-          if (f is File && !f.path.endsWith('_test.go')) f.uri
+        for (final f in source.listSync(recursive: true))
+          if (f is File && !f.path.endsWith('_test.go') && !f.path.contains('testhome')) f.uri
       ]);
     });
 

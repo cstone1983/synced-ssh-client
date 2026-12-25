@@ -18,9 +18,10 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
-	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun/netstack"
+
+	"sshsync.dev/homevpn/udp"
 )
 
 // Documentation addresses (RFC 5737), nobody's network.
@@ -54,7 +55,7 @@ func startHome(t *testing.T, psk string, peers map[string]string) *home {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev := device.NewDevice(tun, conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
+	dev := device.NewDevice(tun, udp.New(), device.NewLogger(device.LogLevelSilent, ""))
 	free, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

@@ -25,9 +25,10 @@ import (
 
 	"golang.org/x/crypto/curve25519"
 	"golang.org/x/net/dns/dnsmessage"
-	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun/netstack"
+
+	homeudp "sshsync.dev/homevpn/udp"
 )
 
 const home = "192.0.2.1"
@@ -54,7 +55,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	dev := device.NewDevice(tun, conn.NewDefaultBind(), device.NewLogger(device.LogLevelError, ""))
+	dev := device.NewDevice(tun, homeudp.New(), device.NewLogger(device.LogLevelError, ""))
 	if err := dev.IpcSet("private_key=" + hex.EncodeToString(private) + "\nlisten_port=" + strconv.Itoa(*udp) + "\n"); err != nil {
 		log.Fatal(err)
 	}
