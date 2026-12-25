@@ -22,9 +22,13 @@ String key(String letter) => base64.encode(utf8.encode(letter * 32));
 
 class StandIn implements TunnelEngine {
   int made = 0;
-  final starting = Completer<Tunnel>();
+  final fail = Completer<void>();
   @override
-  Future<Tunnel> start(VpnConfig c, String endpoint, {required bool shared}) => starting.future;
+  Future<Tunnel> start(VpnConfig c, String endpoint, {required bool shared}) async {
+    await fail.future;
+    throw StateError('no');
+  }
+
   @override
   ({String privateKey, String publicKey}) keys([String? p]) =>
       p != null ? (privateKey: p, publicKey: key('u')) : (privateKey: key('p'), publicKey: key('abcdefgh'[made++]));
@@ -203,7 +207,7 @@ void main() {
       });
       await tester.pump();
       expect(find.text('VPN connecting'), findsOneWidget);
-      (app.vpn.engine as StandIn).starting.completeError('no');
+      (app.vpn.engine as StandIn).fail.complete();
       await tester.runAsync(() => attempt);
       await tester.pumpAndSettle();
       expect(find.text('VPN failed'), findsOneWidget);
