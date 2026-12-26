@@ -14,12 +14,12 @@ Both files must be signed with the same key.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import sqlite3
 import subprocess
 import sys
 import time
-import traceback
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -169,8 +169,6 @@ def state() -> dict[str, str]:
         db.close()
     except sqlite3.Error as e:
         r["switch"] = f"? {e}"
-    ks = shell("cmd appops 2>/dev/null >/dev/null; dumpsys package " + PKG + " | grep -E 'versionName|versionCode|lastUpdateTime|firstInstallTime'")
-    r["version"] = " ".join(ks.split())
     return r
 
 
@@ -320,7 +318,7 @@ def make_vault() -> None:
     assert got, labels(nodes)
 
 
-def switch_on(cancel_first: bool = False) -> None:
+def switch_on() -> None:
     press("Settings", exact=True)
     for _ in range(8):
         nodes = screen()
@@ -345,40 +343,31 @@ def switch_on(cancel_first: bool = False) -> None:
     shell("input keyevent KEYCODE_BACK")
 
 
-def unlock_by_passphrase() -> None:
-    got, nodes = wait("Vault locked", 30)
-    f = next(n for n in nodes if n.cls.endswith("EditText"))
-    tap(f)
-    shell(f"input text {PASS}; input keyevent KEYCODE_ENTER")
-    got, nodes = wait("New host", 30)
-    assert got, labels(nodes)
-
-
 # ------------------------------------------------------------------- the runs
 
-results: list[tuple[str, str, dict[str, str], str]] = []
+results: list[tuple[bool, str, str]] = []
+KEY = ("_bio_vault_key", "iv", "app key")
 
 
-def step(name: str, f) -> None:
+def step(name: str, f, expect: str = "") -> None:
+    """Runs f, which returns what happened. Fails unless [expect] is in it."""
     logs(clear=True)
     try:
-        r = f()
+        r = str(f())
+        ok = expect in r
     except Exception as e:  # noqa: BLE001
-        r = f"ERROR {type(e).__name__}: {e}"
-        traceback.print_exc()
+        r, ok = f"{type(e).__name__}: {e}", False
         shot(re.sub(r"\W+", "-", name) + "-error")
-    s, l = state(), logs()
-    results.append((name, str(r), s, l))
-    say(f"### {name}: {r}\n    {s}")
-    if l:
-        print("    log: " + l.replace("\n", "\n         "), flush=True)
+    results.append((ok, name, r))
+    say(f"### {'pass' if ok else 'FAIL'}: {name}: {r}\n    {state()}")
+    if x := logs():
+        print("    log: " + x.replace("\n", "\n         "), flush=True)
 
 
-def install(apk: Path) -> str:
+def install(apk: Path) -> None:
     r = sh("install", "--no-incremental", "-r", str(apk), timeout=300)
     if "Success" not in r:
         raise AssertionError(f"install: {r[-400:]}")
-    return "ok, " + " ".join(shell(f"dumpsys package {PKG} | grep -E 'versionName|firstInstallTime|lastUpdateTime'").split())
 
 
 def kill() -> None:
@@ -386,133 +375,197 @@ def kill() -> None:
     time.sleep(1)
 
 
+def screen_off() -> None:
+    shell("svc power stayon false; input keyevent KEYCODE_SLEEP")
+    time.sleep(3)
+
+
+def screen_on() -> None:
+    shell("input keyevent KEYCODE_WAKEUP")
+    time.sleep(1)
+    shell("wm dismiss-keyguard")
+    time.sleep(1)
+    shell(f"input text {PIN}; input keyevent KEYCODE_ENTER; svc power stayon true")
+    time.sleep(3)
+
+
+def lock_and_open() -> str:
+    lock_now()
+    return unlock_now("lock-unlock")
+
+
+def restart() -> str:
+    kill()
+    start()
+    return unlock_now("restart")
+
+
+def open_behind_lock_screen() -> tuple[dict[str, str], dict[str, str]]:
+    """A fresh start while the phone is locked, when the Keystore refuses the
+    key for a while. Returns what was stored before and after."""
+    kill()
+    before = state()
+    screen_off()
+    start()
+    time.sleep(6)
+    after = state()
+    screen_on()
+    start()
+    return before, after
+
+
+def closed(how) -> str:
+    kill()
+    start()
+    got, nodes = wait(PROMPT, 30)
+    assert got, labels(nodes)
+    how(nodes)
+    time.sleep(2)
+    nodes = screen()
+    shot("prompt-closed")
+    said = " | ".join(labels(nodes))[:300] or "(the screen keeps moving)"
+    n = find(nodes, "Use fingerprint or face")
+    if not n or not n.enabled:
+        return f"stuck: {said}"
+    f = next(x for x in nodes if x.cls.endswith("EditText"))
+    u = find(nodes, "Unlock", exact=True)
+    tap(n)
+    return f"{said}; passphrase {'possible' if f.enabled and u and u.enabled else 'BLOCKED'}; again: {unlock_now('again')}"
+
+
+def cancel_button(nodes: list[Node]) -> None:
+    # The area around the prompt is called Cancel too, so take the lowest.
+    tap(max((n for n in nodes if "cancel" in (n.text.lower(), n.desc.lower())), key=lambda n: n.y))
+
+
+def wrong_finger() -> str:
+    kill()
+    start()
+    wait(PROMPT, 30)
+    finger(7)
+    time.sleep(1)
+    return unlock_now("wrong-then-right")
+
+
+def update_over_prompt() -> str:
+    kill()
+    start()
+    wait(PROMPT, 30)
+    install(new_apk)
+    time.sleep(2)
+    start()
+    return unlock_now("update-over-prompt")
+
+
+def reboot() -> str:
+    sh("reboot")
+    time.sleep(15)
+    sh("wait-for-device")
+    for _ in range(90):
+        if shell("getprop sys.boot_completed").strip() == "1":
+            break
+        time.sleep(2)
+    sh("root")
+    time.sleep(3)
+    sh("wait-for-device")
+    time.sleep(8)
+    screen_on()
+    time.sleep(8)
+    start()
+    return unlock_now("reboot", seconds=60)
+
+
+def lost(why: str) -> str:
+    """The key is gone for good: the app says why, the passphrase works, and
+    it offers to turn fingerprint unlock on again."""
+    got, nodes = wait([why, PROMPT], 40)
+    if got == PROMPT:
+        finger()
+        got, nodes = wait(why, 20)
+    shot("lost")
+    if not got:
+        return f"no reason given: {' | '.join(labels(nodes))[:300]}"
+    f = next(n for n in nodes if n.cls.endswith("EditText"))
+    tap(f)
+    shell(f"input text {PASS}; input keyevent KEYCODE_ENTER")
+    got, nodes = wait("Turn fingerprint unlock on again?", 40)
+    shot("offer")
+    if not got:
+        return f"no offer: {' | '.join(labels(nodes))[:300]}"
+    tap(find(nodes, "Turn on", exact=True))
+    got, nodes = wait(PROMPT, 20)
+    assert got, labels(nodes)
+    finger()
+    time.sleep(3)
+    lock_now()
+    return f"said why, offered, turned on; then {unlock_now('on-again')}"
+
+
 def main() -> None:
     set_up_phone()
-    say("install old:", install(old_apk))
+    install(old_apk)
     make_vault()
-    step("turn it on (old build)", switch_on)
+    say("on the old build:")
+    switch_on()
+    assert state().get("switch") == "1", state()
 
-    def lock_unlock() -> str:
-        lock_now()
-        return unlock_now("lock-unlock")
-    step("lock and unlock, app not restarted", lock_unlock)
-
-    def restart() -> str:
-        kill()
-        start()
-        return unlock_now("restart")
-    step("app restarted, same build", restart)
-    step("lock and unlock after the restart", lock_unlock)
+    opened = "asked, then unlocked"
 
     def update() -> str:
-        say(install(new_apk))
+        install(new_apk)
         start()
         return unlock_now("update")
-    step("UPDATE, then open", update)
-    step("restart after the update", restart)
+    step("update, then open", update, opened)
+    step("lock and unlock", lock_and_open, opened)
+    step("app restarted", restart, opened)
+    step("prompt closed with Cancel", lambda: closed(cancel_button), "passphrase possible; again: " + opened)
+    step("prompt closed with Back", lambda: closed(lambda _: shell("input keyevent KEYCODE_BACK")),
+         "passphrase possible; again: " + opened)
+    step("wrong finger, then the right one", wrong_finger, opened)
+    step("updated while the prompt was open", update_over_prompt, opened)
 
-    def cancel() -> str:
-        kill()
-        start()
-        got, nodes = wait(PROMPT, 30)
-        press("Cancel", exact=True)
-        time.sleep(2)
-        shot("cancelled")
-        nodes = screen()
-        first = " | ".join(labels(nodes))[:300] or "(screen keeps moving: spinner?)"
-        n = find(nodes, "Use fingerprint or face")
-        if n:
-            tap(n)
-            return f"after Cancel: {first} => again: {unlock_now('cancel-again')}"
-        return f"after Cancel: {first}"
-    step("prompt cancelled with its button", cancel)
-
-    def back() -> str:
-        kill()
-        start()
-        wait(PROMPT, 30)
-        shell("input keyevent KEYCODE_BACK")
-        time.sleep(2)
-        nodes = screen()
-        first = " | ".join(labels(nodes))[:300] or "(screen keeps moving: spinner?)"
-        n = find(nodes, "Use fingerprint or face")
-        if n:
-            tap(n)
-            return f"after Back: {first} => again: {unlock_now('back-again')}"
-        return f"after Back: {first}"
-    step("prompt cancelled with Back", back)
-
-    def wrong() -> str:
-        kill()
-        start()
-        wait(PROMPT, 30)
-        finger(7)
-        time.sleep(1)
-        return unlock_now("wrong-then-right")
-    step("wrong finger, then the right one", wrong)
-
-    def screen_locked() -> str:
-        # Opened while the phone itself is locked, for instance from a
-        # notification or a store that finishes in the background.
-        shell("svc power stayon false; input keyevent KEYCODE_SLEEP")
-        time.sleep(3)
-        kill()
-        start()
-        time.sleep(6)
-        a = state()
-        shell("input keyevent KEYCODE_WAKEUP")
-        time.sleep(1)
-        shell("wm dismiss-keyguard")
-        time.sleep(1)
-        shell(f"input text {PIN}; input keyevent KEYCODE_ENTER; svc power stayon true")
-        time.sleep(3)
-        r = unlock_now("phone-locked")
-        return f"{r}; while locked: {a}"
-    step("app started while the phone is locked", screen_locked)
-
-    def update_open() -> str:
-        # Updated while the prompt is showing.
-        kill()
-        start()
-        wait(PROMPT, 30)
-        say(install(old_apk), install(new_apk))
-        time.sleep(2)
-        start()
-        return unlock_now("update-over-prompt")
-    step("UPDATE while the prompt is showing", update_open)
-
-    def reboot() -> str:
-        sh("reboot")
-        time.sleep(15)
-        sh("wait-for-device")
-        for _ in range(90):
-            if shell("getprop sys.boot_completed").strip() == "1":
-                break
-            time.sleep(2)
-        sh("root")
-        time.sleep(3)
-        sh("wait-for-device")
-        shell("svc power stayon true; input keyevent KEYCODE_WAKEUP")
-        time.sleep(8)
-        shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
-        time.sleep(2)
-        shell(f"input text {PIN}; input keyevent KEYCODE_ENTER")
-        time.sleep(10)
-        start()
-        return unlock_now("reboot", seconds=60)
-    step("phone restarted", reboot)
+    def behind_lock_screen() -> str:
+        a, b = open_behind_lock_screen()
+        kept = all(a.get(k) and a.get(k) == b.get(k) for k in KEY)
+        return f"key {'kept' if kept else 'LOST'}; {unlock_now('behind-lock-screen')}"
+    step("started while the phone is locked", behind_lock_screen, "key kept; " + opened)
+    step("phone restarted", reboot, opened)
 
     def added() -> str:
         enroll(2)
         kill()
         start()
-        r = unlock_now("finger-added")
-        return r
-    step("another fingerprint added to the phone", added)
+        return lost("the fingerprints on this phone changed")
+    step("a fingerprint added to the phone", added, "turned on; then " + opened)
+
+    def added_running() -> str:
+        enroll(3)
+        start()
+        lock_now()
+        return lost("the fingerprints on this phone changed")
+    step("a fingerprint added while the app runs", added_running, "turned on; then " + opened)
+
+    # What builds up to 0.3.2 did to a good key, and what the update makes of it.
+    def wiped_by_old() -> str:
+        sh("uninstall", PKG)
+        install(old_apk)
+        make_vault()
+        switch_on()
+        a, b = open_behind_lock_screen()
+        kill()
+        gone = [k for k in KEY if a.get(k) and not b.get(k)]
+        install(new_apk)
+        start()
+        return f"old build lost {', '.join(gone) or 'nothing'}; {lost('this phone no longer has its key')}"
+    step("key already lost by an old build, then updated", wiped_by_old, "turned on; then " + opened)
 
     print("\n\n================ SUMMARY")
-    for name, r, s, _ in results:
-        print(f"- {name}\n    {r}\n    {s}")
+    lines = [f"- {'pass' if ok else '**FAIL**'}: {name}: {r}" for ok, name, r in results]
+    print("\n".join(lines))
+    if f := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(f, "a") as h:
+            h.write("# Fingerprint unlock across an app update\n\n" + "\n".join(lines) + "\n")
+    sys.exit(0 if all(ok for ok, _, _ in results) else 1)
 
 
 if __name__ == "__main__":

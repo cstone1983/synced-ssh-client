@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
+import '../platform.dart';
 import '../services.dart';
 import '../theme.dart';
 
@@ -53,6 +54,36 @@ Future<bool> confirmOwner(BuildContext context, String title, {required String a
   if (!app.unlocked || !context.mounted) return false;
   final ok = await showDialog<bool>(context: context, builder: (_) => _PassphraseCheck(title, action));
   return ok == true && app.unlocked;
+}
+
+/// Turns fingerprint unlock on or off, and says so when it can't.
+Future<void> switchBiometric(BuildContext context, bool on) async {
+  final app = App.i;
+  try {
+    if (on && !await app.secure.biometricsAvailable()) {
+      if (context.mounted) toast(context, 'No biometrics are set up on this device.');
+      return;
+    }
+    await app.setBiometric(on);
+  } catch (_) {
+    if (context.mounted) toast(context, 'Could not turn on biometric unlock.');
+  }
+}
+
+/// After the passphrase, when fingerprint unlock had switched itself off:
+/// says why and offers to turn it on again. Asked once.
+Future<void> offerBiometricAgain(BuildContext context) async {
+  final why = App.i.biometricLost;
+  if (why == null) return;
+  App.i.dismissBiometricLost();
+  final yes = await confirm(
+    context,
+    'Turn fingerprint unlock on again?',
+    '${why == BioRead.changed ? 'It went off because the fingerprints on this phone changed.' : 'It went off because this phone no longer has its key.'} '
+        'Your hosts and keys are untouched.',
+    action: 'Turn on',
+  );
+  if (yes && context.mounted) await switchBiometric(context, true);
 }
 
 class _PassphraseCheck extends StatefulWidget {

@@ -191,17 +191,7 @@ class SettingsScreen extends StatelessWidget {
                             'Adding a fingerprint to the phone turns this off.'),
                         isThreeLine: true,
                         value: app.biometricEnabled,
-                        onChanged: (v) async {
-                          try {
-                            if (v && !await app.secure.biometricsAvailable()) {
-                              if (context.mounted) toast(context, 'No biometrics are set up on this device.');
-                              return;
-                            }
-                            await app.setBiometric(v);
-                          } catch (_) {
-                            if (context.mounted) toast(context, 'Could not turn on biometric unlock.');
-                          }
-                        },
+                        onChanged: (v) => switchBiometric(context, v),
                       ),
                     if (Platform.isAndroid)
                       SwitchListTile(

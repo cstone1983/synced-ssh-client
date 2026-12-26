@@ -1,5 +1,6 @@
 package dev.sshsync.sshsync
 
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -16,6 +17,7 @@ import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
 import java.math.BigInteger
 import java.security.KeyPairGenerator
+import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.interfaces.RSAPrivateCrtKey
 import java.security.spec.RSAKeyGenParameterSpec
@@ -100,6 +102,15 @@ class MainActivity : FlutterFragmentActivity() {
                     SecretClipboard.clearLater(applicationContext, text, 30_000L)
                     result.success(null)
                 }
+                // Drops fingerprint unlock's key; see BiometricKey.
+                "forgetBiometricKey" -> {
+                    try {
+                        BiometricKey.forget(applicationContext)
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("forget_failed", e.javaClass.simpleName, null)
+                    }
+                }
                 // RSA key generation with the platform's native crypto
                 // (BoringSSL), which takes a second or two where pure Dart
                 // takes up to a minute on a phone. Runs off the main thread.
@@ -157,6 +168,35 @@ class MainActivity : FlutterFragmentActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+    }
+}
+
+// Deletes what fingerprint unlock keeps on the phone: the Keystore key and the
+// vault key it sealed. flutter_secure_storage holds both (the store named
+// "sshsync_bio" in platform.dart, names as in version 11.2), but it can't
+// delete a key that Android has invalidated, not even to make a new one,
+// unless it may also delete good keys whenever anything goes wrong.
+//
+// It also leaves the plugin's two markers for how the store is sealed, which
+// it otherwise writes on first use. Finding none, it takes a new store for an
+// old one to convert, and after converting it keeps the opened cipher in
+// memory: every unlock until the app next starts would then need no finger.
+private object BiometricKey {
+    private const val STORE = "sshsync_bio"
+
+    @SuppressLint("ApplySharedPref") // must be on disk before the new key is made
+    fun forget(context: Context) {
+        KeyStore.getInstance("AndroidKeyStore").apply {
+            load(null)
+            deleteEntry("${context.packageName}.FlutterSecureStoragePluginKey.$STORE")
+        }
+        fun prefs(name: String) = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
+        prefs(STORE).clear().commit()
+        prefs("FlutterSecureKeyStorage:$STORE").clear().commit()
+        prefs("FlutterSecureStorageConfiguration:$STORE").clear()
+            .putString("FlutterSecureSAlgorithmKey", "AES_GCM_NoPadding")
+            .putString("FlutterSecureSAlgorithmStorage", "AES_GCM_NoPadding")
+            .commit()
     }
 }
 

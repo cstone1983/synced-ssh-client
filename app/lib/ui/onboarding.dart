@@ -7,6 +7,7 @@ import 'package:sshsync_core/sshsync_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../drive_auth.dart';
+import '../platform.dart';
 import '../services.dart';
 import '../theme.dart';
 import 'dialogs.dart';
@@ -239,36 +240,74 @@ class UnlockScreen extends StatefulWidget {
   State<UnlockScreen> createState() => _UnlockScreenState();
 }
 
-class _UnlockScreenState extends State<UnlockScreen> {
+class _UnlockScreenState extends State<UnlockScreen> with WidgetsBindingObserver {
   final pass = TextEditingController();
   final focus = FocusNode();
   bool busy = false;
   String? error;
 
+  /// Ask for the finger without a tap: once when this screen opens, and once
+  /// more after a time in the background if Android refused the key. Only
+  /// while the app is in front: the Keystore holds the key back while the
+  /// phone is locked.
+  bool _ask = App.i.biometricEnabled, _refused = false;
+
   @override
   void initState() {
     super.initState();
-    if (App.i.biometricEnabled) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _biometric());
+    error = _lost(App.i.biometricLost);
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _askOnce());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _askOnce();
+    } else if (state == AppLifecycleState.hidden && _refused) {
+      _ask = App.i.biometricEnabled;
     }
   }
 
+  void _askOnce() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (!mounted || !_ask || busy || (state != null && state != AppLifecycleState.resumed)) return;
+    _ask = false;
+    _biometric();
+  }
+
+  static String? _lost(BioRead? why) => switch (why) {
+        BioRead.changed => 'Fingerprint unlock is off, because the fingerprints on this phone changed. '
+            'Unlock with your passphrase to turn it on again.',
+        BioRead.missing => 'Fingerprint unlock is off, because this phone no longer has its key. '
+            'Unlock with your passphrase to turn it on again.',
+        _ => null,
+      };
+
   Future<void> _biometric() async {
     if (busy) return;
-    setState(() => busy = true);
+    setState(() {
+      busy = true;
+      error = null;
+    });
     final r = await App.i.unlockWithBiometrics();
+    _refused = r == BioUnlock.failed;
     if (mounted) {
       setState(() {
         busy = false;
-        switch (r) {
-          case BioUnlock.unlocked:
-            break;
-          case BioUnlock.failed:
-            error = 'Biometric unlock did not succeed. Enter your passphrase.';
-          case BioUnlock.reset:
-            error = 'Fingerprint unlock was reset, because the fingerprints on this device changed. '
-                'Unlock with your passphrase, then turn it on again in Settings.';
-        }
+        error = switch (r) {
+          BioUnlock.unlocked => null,
+          BioUnlock.cancelled => 'Not unlocked. Try your fingerprint again, or enter your passphrase.',
+          BioUnlock.failed => 'Android did not release the key this time. Fingerprint unlock is still on. '
+              'Lock and unlock your phone and try again, or enter your passphrase.',
+          BioUnlock.reset => _lost(App.i.biometricLost),
+        };
       });
     }
   }

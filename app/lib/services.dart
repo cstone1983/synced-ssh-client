@@ -13,7 +13,9 @@ import 'drive_auth.dart';
 import 'platform.dart';
 import 'pro.dart';
 
-enum BioUnlock { unlocked, failed, reset }
+/// What came of asking for the finger. After anything but [reset], fingerprint
+/// unlock is as it was; [reset] means that its key is gone for good.
+enum BioUnlock { unlocked, cancelled, failed, reset }
 
 /// App-wide services and state. One instance, created at startup.
 class App extends ChangeNotifier {
@@ -144,26 +146,39 @@ class App extends ChangeNotifier {
     }
   }
 
+  /// Why fingerprint unlock switched itself off: [BioRead.changed] or
+  /// [BioRead.missing]. Kept until it is on again or the offer is declined.
+  BioRead? get biometricLost => switch (store.kvGet('biometric_lost')) {
+        'changed' => BioRead.changed,
+        'missing' => BioRead.missing,
+        _ => null,
+      };
+
+  void dismissBiometricLost() => store.kvSet('biometric_lost', null);
+
   Future<BioUnlock> unlockWithBiometrics() async {
     final r = await secure.readBiometricKey();
-    if (r.state == BioRead.failed) return BioUnlock.failed;
-    if (r.state == BioRead.missing) {
-      // The OS dropped the key (a fingerprint was added). It cannot come
-      // back, so turn the setting off rather than prompting forever.
-      await setBiometric(false);
-      return BioUnlock.reset;
-    }
+    if (r.state == BioRead.cancelled) return BioUnlock.cancelled;
+    // Only a key that is gone for good turns the setting off. Anything else
+    // passes, and the key is there the next time.
+    if (r.state.lost) return _loseBiometric(r.state);
+    if (r.state != BioRead.ok) return BioUnlock.failed;
     try {
       vault.unlockWithKey(base64.decode(r.key!));
       // Prove the stored key is this vault's key before trusting it.
       if (!_isThisVaultsKey()) throw const KeyslotDamaged();
     } catch (_) {
       vault.lock();
-      await setBiometric(false);
-      return BioUnlock.reset;
+      return _loseBiometric(BioRead.missing);
     }
     _afterUnlock();
     return BioUnlock.unlocked;
+  }
+
+  Future<BioUnlock> _loseBiometric(BioRead why) async {
+    await setBiometric(false);
+    store.kvSet('biometric_lost', why.name, notify: true);
+    return BioUnlock.reset;
   }
 
   void _afterUnlock() {
@@ -198,6 +213,7 @@ class App extends ChangeNotifier {
       } finally {
         zero(key);
       }
+      dismissBiometricLost();
       store.kvSet('biometric', '1', notify: true);
     } else {
       await secure.clearBiometricKey();
