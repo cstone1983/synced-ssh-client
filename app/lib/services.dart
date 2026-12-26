@@ -229,7 +229,12 @@ class App extends ChangeNotifier {
   /// Shows the fingerprint prompt. True only if it released this vault's key.
   Future<bool> checkBiometrics() async {
     if (!biometricEnabled) return false;
-    final r = await secure.readBiometricKey();
+    final ({BioRead state, String? key}) r;
+    try {
+      r = await orPromptClosed(secure.readBiometricKey());
+    } on PromptClosed {
+      return false;
+    }
     if (r.state != BioRead.ok || !vault.isUnlocked) return false;
     final own = vault.exportKey();
     try {

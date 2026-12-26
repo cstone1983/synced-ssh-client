@@ -31,7 +31,10 @@ class _FakeSecure extends SecureStore {
   @override
   Future<({BioRead state, String? key})> readBiometricKey() async {
     prompts++;
-    if (pending case final p?) return (state: await p.future, key: null);
+    if (pending case final p?) {
+      final state = await p.future;
+      return (state: state, key: state == BioRead.ok ? stored : null);
+    }
     if (answer != BioRead.ok) return (state: answer, key: null);
     return stored == null ? (state: BioRead.missing, key: null) : (state: BioRead.ok, key: stored);
   }
@@ -160,9 +163,23 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('the app opened again under the prompt: a finger that comes later still unlocks', (tester) async {
+    final late = Completer<BioRead>();
+    secure.pending = late;
+    await show(tester);
+    await phone(tester, [AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await tester.pump(const Duration(seconds: 30));
+    late.complete(BioRead.ok);
+    await tester.pumpAndSettle();
+    expect(secure.prompts, 1);
+    expect(app.unlocked, isTrue);
+    app.lock();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('the prompt was closed: noticed once the app has been back in front for a while', (tester) async {
     Object? result;
-    orPromptClosed(Completer<int>().future, const Duration(seconds: 3)).then<void>((v) {
+    orPromptClosed(Completer<int>().future).then<void>((v) {
       result = v;
     }, onError: (Object e) {
       result = e;
@@ -182,7 +199,7 @@ void main() {
 
     result = null;
     final answer = Completer<int>();
-    orPromptClosed(answer.future, const Duration(seconds: 3)).then<void>((v) {
+    orPromptClosed(answer.future).then<void>((v) {
       result = v;
     });
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);

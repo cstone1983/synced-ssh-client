@@ -242,30 +242,25 @@ class SecureStore {
     if (!Platform.isAndroid) throw UnsupportedError('biometric unlock is Android only');
     // A dead key from before (a fingerprint was added) would refuse this too.
     await Native.forgetBiometricKey();
-    await _orClosed(_bio.write(key: _bioKey, value: keyBase64));
+    await orPromptClosed(_bio.write(key: _bioKey, value: keyBase64));
   }
 
-  /// Asks for the finger and reads the key. Never deletes anything.
+  /// Asks for the finger and reads the key. Never deletes anything. Never
+  /// completes when the prompt is closed with its Cancel button, since the
+  /// plugin doesn't tell; see [orPromptClosed].
   Future<({BioRead state, String? key})> readBiometricKey() async {
     if (!Platform.isAndroid) return (state: BioRead.failed, key: null);
     try {
-      final k = await _orClosed(_bio.read(key: _bioKey));
+      final k = await _bio.read(key: _bioKey);
       return k == null || k.isEmpty
           ? (state: BioRead.missing, key: null)
           : (state: BioRead.ok, key: k);
     } on PlatformException catch (e) {
       return (state: bioReadError(e), key: null);
-    } on PromptClosed {
-      return (state: BioRead.cancelled, key: null);
     } catch (_) {
       return (state: BioRead.failed, key: null);
     }
   }
-
-  /// The plugin never answers when the prompt is closed with its Cancel
-  /// button. The app is not in front while the prompt shows, so when it is
-  /// back for a while and there is still no answer, that is what happened.
-  static Future<T> _orClosed<T>(Future<T> answer) => orPromptClosed(answer, const Duration(seconds: 3));
 
   /// On Windows this removes a key stored by an earlier build that had the
   /// Hello switch (kept in Credential Manager under the same name).
@@ -286,9 +281,14 @@ class PromptClosed implements Exception {
 }
 
 /// [answer], or [PromptClosed] once the prompt has taken the app's place in
-/// front, and the app has been back there for [patience] with no answer. An
-/// accepted finger answers well within that.
-Future<T> orPromptClosed<T>(Future<T> answer, Duration patience) {
+/// front, and the app has been back there for [patience] with no answer.
+///
+/// For callers that must go on when the prompt is closed with its Cancel
+/// button, which the plugin never tells. It is a guess: the app can also be
+/// back in front with the prompt still over it (opened again from a
+/// notification, say), and a finger accepted after that counts for nothing.
+/// So the unlock screen, which can wait, does without.
+Future<T> orPromptClosed<T>(Future<T> answer, {Duration patience = const Duration(seconds: 3)}) {
   final done = Completer<T>();
   Timer? timer;
   var left = false;
