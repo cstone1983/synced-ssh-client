@@ -122,7 +122,23 @@ def press(what: str, seconds: float = 20, exact: bool = False) -> None:
 
 
 def shot(name: str) -> None:
-    (out / f"{name}.png").write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    f = out / f"{name}.png"
+    f.write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    try:  # small copy in the log
+        import base64, io
+        from PIL import Image
+        im = Image.open(f).convert("RGB")
+        im.thumbnail((260, 580))
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=45)
+        print(f"THUMB {name} {base64.b64encode(b.getvalue()).decode()}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("no thumb", e)
+
+
+def top() -> str:
+    m = re.search(r"topResumedActivity=.*? (\S+/\S+)", shell("dumpsys activity activities"))
+    return m.group(1) if m else ""
 
 
 def finger(i: int = 1) -> None:
@@ -200,6 +216,14 @@ def set_up_phone() -> None:
     time.sleep(3)
     sh("wait-for-device")
     shell("svc power stayon true; settings put system screen_off_timeout 1800000; settings put global hide_error_dialogs 1")
+    for _ in range(20):  # the first minute after a boot is slow
+        nodes = screen()
+        w = find(nodes, "Wait", exact=True)
+        if w:
+            tap(w)
+        elif nodes:
+            break
+        time.sleep(3)
     say(shell(f"locksettings set-pin {PIN}"))
     enroll(1)
 
@@ -218,9 +242,27 @@ def enroll(i: int) -> None:
     end = time.time() + 240
     typed = False
     seen: list[str] = []
+    blind = 0
+    w, h = [int(x) for x in re.findall(r"(\d+)x(\d+)", shell("wm size"))[-1]]
     while time.time() < end:
         nodes = screen()
         ls = labels(nodes)
+        if not nodes:
+            # These pages play a drawing that never rests, so their text
+            # can't be read. Their main button is at the bottom right.
+            t = top()
+            say("enrol, moving page:", t)
+            if blind < 12:
+                shot(f"enrol-{i}-{blind}")
+            blind += 1
+            if fingers_enrolled() > before:
+                break
+            if "Enrolling" in t:
+                finger(i)
+            elif blind % 2:
+                shell(f"input swipe {w // 2} {h * 3 // 4} {w // 2} {h // 4} 200")
+                shell(f"input tap {w * 83 // 100} {h * 93 // 100}")
+            continue
         if ls != seen:
             say("enrol:", " | ".join(ls)[:260])
             seen = ls
@@ -233,7 +275,7 @@ def enroll(i: int) -> None:
             typed = True
             time.sleep(2)
             continue
-        for b in ("Add fingerprint", "Add another", "Fingerprint Unlock", "Fingerprint", "Device unlock", "Face & Fingerprint Unlock", "I agree", "Agree", "More", "Next", "Start", "Continue"):
+        for b in ("Wait", "Add fingerprint", "Add another", "Fingerprint Unlock", "Fingerprint", "Device unlock", "Face & Fingerprint Unlock", "I agree", "Agree", "More", "Next", "Start", "Continue"):
             n = find(nodes, b, exact=True)
             if n and n.enabled:
                 tap(n)
