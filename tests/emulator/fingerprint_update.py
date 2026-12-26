@@ -182,7 +182,14 @@ def logs(clear: bool = False) -> str:
 
 
 def start() -> None:
-    shell(f"am start -W -n {PKG}/dev.sshsync.sshsync.MainActivity")
+    """Opens the app; again if the launcher took the screen back meanwhile."""
+    for _ in range(3):
+        r = shell(f"am start -W -n {PKG}/dev.sshsync.sshsync.MainActivity")
+        time.sleep(1.5)
+        if PKG in top():
+            return
+        say("the app is not in front:", " ".join(r.split())[-300:], "| top:", top())
+        say(shell("logcat -d -b crash | tail -40"))
 
 
 def unlock_now(name: str, touch: int | None = 1, seconds: float = 30) -> str:
@@ -368,7 +375,10 @@ def step(name: str, f) -> None:
 
 
 def install(apk: Path) -> str:
-    return sh("install", "-r", str(apk), timeout=300).strip().splitlines()[-1]
+    r = sh("install", "--no-incremental", "-r", str(apk), timeout=300)
+    if "Success" not in r:
+        raise AssertionError(f"install: {r[-400:]}")
+    return "ok, " + " ".join(shell(f"dumpsys package {PKG} | grep -E 'versionName|firstInstallTime|lastUpdateTime'").split())
 
 
 def kill() -> None:
