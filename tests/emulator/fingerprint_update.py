@@ -124,16 +124,6 @@ def press(what: str, seconds: float = 20, exact: bool = False) -> None:
 def shot(name: str) -> None:
     f = out / f"{name}.png"
     f.write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
-    try:  # small copy in the log
-        import base64, io
-        from PIL import Image
-        im = Image.open(f).convert("RGB")
-        im.thumbnail((260, 580))
-        b = io.BytesIO()
-        im.save(b, "JPEG", quality=45)
-        print(f"THUMB {name} {base64.b64encode(b.getvalue()).decode()}", flush=True)
-    except Exception as e:  # noqa: BLE001
-        print("no thumb", e)
 
 
 def top() -> str:

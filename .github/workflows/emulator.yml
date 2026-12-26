@@ -148,6 +148,7 @@ jobs:
     timeout-minutes: 75
     steps:
       # HEAD^1 is main before this change, for a pull request and for a push.
+      # Started by hand on a branch: main as it is now.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
@@ -169,17 +170,25 @@ jobs:
           channel: stable
           cache: true
 
-      # Both on this runner, so both are signed with its debug key and the
-      # second installs over the first.
       - name: Build the version before and this one
         run: |
           mkdir -p "$OUT"
-          git worktree add ../before HEAD^1
-          for d in ../before .; do
-            (cd "$d/app" && flutter pub get && flutter build apk --release --target-platform android-x64)
+          before=HEAD^1
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            git fetch --depth 1 origin main
+            before=FETCH_HEAD
+          fi
+          git worktree add ../before "$before"
+          # One key for both, or the second won't install over the first.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/k.jks" -storepass throwaway -keypass throwaway \
+            -alias k -keyalg RSA -keysize 2048 -dname CN=test
+          sign="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          for d in before after; do
+            [ $d = before ] && app=../before/app || app=app
+            (cd $app && flutter pub get && flutter build apk --release --target-platform android-x64)
+            "$sign" sign --ks "$RUNNER_TEMP/k.jks" --ks-pass pass:throwaway --key-pass pass:throwaway \
+              --out "$OUT/$d.apk" $app/build/app/outputs/flutter-apk/app-release.apk
           done
-          cp ../before/app/build/app/outputs/flutter-apk/app-release.apk "$OUT/before.apk"
-          cp app/build/app/outputs/flutter-apk/app-release.apk "$OUT/after.apk"
 
       # Android 16: the Keystore and the prompt changed between versions.
       - uses: reactivecircus/android-emulator-runner@v2
