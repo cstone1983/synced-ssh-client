@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
@@ -241,23 +242,30 @@ class SecureStore {
     if (!Platform.isAndroid) throw UnsupportedError('biometric unlock is Android only');
     // A dead key from before (a fingerprint was added) would refuse this too.
     await Native.forgetBiometricKey();
-    await _bio.write(key: _bioKey, value: keyBase64);
+    await _orClosed(_bio.write(key: _bioKey, value: keyBase64));
   }
 
   /// Asks for the finger and reads the key. Never deletes anything.
   Future<({BioRead state, String? key})> readBiometricKey() async {
     if (!Platform.isAndroid) return (state: BioRead.failed, key: null);
     try {
-      final k = await _bio.read(key: _bioKey);
+      final k = await _orClosed(_bio.read(key: _bioKey));
       return k == null || k.isEmpty
           ? (state: BioRead.missing, key: null)
           : (state: BioRead.ok, key: k);
     } on PlatformException catch (e) {
       return (state: bioReadError(e), key: null);
+    } on PromptClosed {
+      return (state: BioRead.cancelled, key: null);
     } catch (_) {
       return (state: BioRead.failed, key: null);
     }
   }
+
+  /// The plugin never answers when the prompt is closed with its Cancel
+  /// button. The app is not in front while the prompt shows, so when it is
+  /// back for a while and there is still no answer, that is what happened.
+  static Future<T> _orClosed<T>(Future<T> answer) => orPromptClosed(answer, const Duration(seconds: 3));
 
   /// On Windows this removes a key stored by an earlier build that had the
   /// Hello switch (kept in Credential Manager under the same name).
@@ -270,6 +278,34 @@ class SecureStore {
       }
     } catch (_) {}
   }
+}
+
+/// The fingerprint prompt was closed without an answer.
+class PromptClosed implements Exception {
+  const PromptClosed();
+}
+
+/// [answer], or [PromptClosed] once the app has been in front again for
+/// [patience] with no answer. An accepted finger answers well within that.
+Future<T> orPromptClosed<T>(Future<T> answer, Duration patience) {
+  final done = Completer<T>();
+  Timer? timer;
+  final listener = AppLifecycleListener(onStateChange: (state) {
+    timer?.cancel();
+    if (state != AppLifecycleState.resumed) return;
+    timer = Timer(patience, () {
+      if (!done.isCompleted) done.completeError(const PromptClosed());
+    });
+  });
+  answer.then((v) {
+    if (!done.isCompleted) done.complete(v);
+  }, onError: (Object e, StackTrace st) {
+    if (!done.isCompleted) done.completeError(e, st);
+  });
+  return done.future.whenComplete(() {
+    timer?.cancel();
+    listener.dispose();
+  });
 }
 
 /// What an error from the biometric store means. The plugin reports every one

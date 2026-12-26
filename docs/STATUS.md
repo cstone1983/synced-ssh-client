@@ -264,7 +264,8 @@ Total: 110 core tests, 51 server tests, 2 app tests.
 ## Not verified (needs your devices)
 
 - Anything Android-specific at run time: the foreground service and its
-  notification, biometric unlock through the Keystore, FLAG_SECURE, the
+  notification, fingerprint unlock on a real phone's Keystore (the emulator run
+  covers it on stock Android, across an update), FLAG_SECURE, the
   sensitive-clipboard flag, QR scanning, the on-screen keyboard and extra-keys
   row, Doze behaviour.
 - Whether sessions survive swiping the app out of recents on Android, now

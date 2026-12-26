@@ -252,6 +252,11 @@ class _UnlockScreenState extends State<UnlockScreen> with WidgetsBindingObserver
   /// phone is locked.
   bool _ask = App.i.biometricEnabled, _refused = false;
 
+  /// Counts the prompts: only the latest one's answer is shown. An open prompt
+  /// does not hold up the passphrase, since the plugin is slow to notice, or
+  /// never tells, that it was closed.
+  int _prompts = 0;
+
   @override
   void initState() {
     super.initState();
@@ -292,15 +297,13 @@ class _UnlockScreenState extends State<UnlockScreen> with WidgetsBindingObserver
 
   Future<void> _biometric() async {
     if (busy) return;
-    setState(() {
-      busy = true;
-      error = null;
-    });
+    final n = ++_prompts;
+    setState(() => error = null);
     final r = await App.i.unlockWithBiometrics();
+    if (n != _prompts) return;
     _refused = r == BioUnlock.failed;
     if (mounted) {
       setState(() {
-        busy = false;
         error = switch (r) {
           BioUnlock.unlocked => null,
           BioUnlock.cancelled => 'Not unlocked. Try your fingerprint again, or enter your passphrase.',

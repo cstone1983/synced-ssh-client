@@ -1,5 +1,6 @@
 // Fingerprint unlock stays on unless its key is gone for good, and when it
 // is gone the app says why and offers to turn it on again.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -18,6 +19,9 @@ class _FakeSecure extends SecureStore {
   BioRead answer = BioRead.ok;
   int prompts = 0;
 
+  /// While set, a prompt whose answer has not come yet.
+  Completer<BioRead>? pending;
+
   @override
   Future<bool> biometricsAvailable() async => true;
   @override
@@ -27,6 +31,7 @@ class _FakeSecure extends SecureStore {
   @override
   Future<({BioRead state, String? key})> readBiometricKey() async {
     prompts++;
+    if (pending case final p?) return (state: await p.future, key: null);
     if (answer != BioRead.ok) return (state: answer, key: null);
     return stored == null ? (state: BioRead.missing, key: null) : (state: BioRead.ok, key: stored);
   }
@@ -139,6 +144,45 @@ void main() {
     expect(app.unlocked, isTrue);
     app.lock();
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('a prompt closed without an answer: the passphrase works at once, and so does another try', (tester) async {
+    final never = Completer<BioRead>();
+    secure.pending = never;
+    await show(tester);
+    expect(secure.prompts, 1);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Unlock')).onPressed, isNotNull);
+    secure.pending = null;
+    await tester.tap(find.text('Use fingerprint or face'));
+    await tester.pumpAndSettle();
+    expect(app.unlocked, isTrue);
+    app.lock();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('the prompt was closed: noticed once the app has been back in front for a while', (tester) async {
+    Object? result;
+    orPromptClosed(Completer<int>().future, const Duration(seconds: 3)).then((v) => result = v, onError: (Object e) => result = e);
+    await tester.pump(const Duration(minutes: 1));
+    expect(result, isNull); // the prompt never took over: keep waiting
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump(const Duration(minutes: 1));
+    expect(result, isNull); // still open
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 2));
+    expect(result, isNull);
+    await tester.pump(const Duration(seconds: 2));
+    expect(result, isA<PromptClosed>());
+
+    result = null;
+    final answer = Completer<int>();
+    orPromptClosed(answer.future, const Duration(seconds: 3)).then((v) => result = v);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 1));
+    answer.complete(7);
+    await tester.pump();
+    expect(result, 7);
   });
 
   testWidgets('started behind the lock screen: asks only once the app is in front', (tester) async {

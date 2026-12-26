@@ -280,7 +280,7 @@ def enroll(i: int) -> None:
             typed = True
             time.sleep(2)
             continue
-        for b in ("Wait", "Add fingerprint", "Add another", "Fingerprint Unlock", "Fingerprint", "Device unlock", "Face & Fingerprint Unlock", "I agree", "Agree", "More", "Next", "Start", "Continue"):
+        for b in ("Wait", "Add fingerprint", "Add another", "Fingerprint Unlock", "Face & Fingerprint Unlock", "Fingerprint", "Device unlock", "I agree", "Agree", "More", "Next", "Start", "Continue"):
             n = find(nodes, b, exact=True)
             if n and n.enabled:
                 tap(n)
