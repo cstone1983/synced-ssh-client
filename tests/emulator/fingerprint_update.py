@@ -545,19 +545,17 @@ def main() -> None:
         return lost("the fingerprints on this phone changed")
     step("a fingerprint added while the app runs", added_running, "turned on; then " + opened)
 
-    # What builds up to 0.3.2 did to a good key, and what the update makes of it.
-    def wiped_by_old() -> str:
-        sh("uninstall", PKG)
-        install(old_apk)
-        make_vault()
-        switch_on()
-        a, b = open_behind_lock_screen()
+    # Builds up to 0.3.2 deleted a good key when they were started while the
+    # Keystore refused it. That phone's next update finds the switch on and no
+    # key behind it. Later builds don't do that, so it is done by hand here.
+    def without_key() -> str:
         kill()
-        gone = [k for k in KEY if a.get(k) and not b.get(k)]
+        for name in ("sshsync_bio", "FlutterSecureKeyStorage:sshsync_bio"):
+            shell(f"rm '/data/data/{PKG}/shared_prefs/{name}.xml'")
         install(new_apk)
         start()
-        return f"old build lost {', '.join(gone) or 'nothing'}; {lost('this phone no longer has its key')}"
-    step("key already lost by an old build, then updated", wiped_by_old, "turned on; then " + opened)
+        return lost("this phone no longer has its key")
+    step("the switch is on, but an old build lost the key", without_key, "turned on; then " + opened)
 
     print("\n\n================ SUMMARY")
     lines = [f"- {'pass' if ok else '**FAIL**'}: {name}: {r}" for ok, name, r in results]

@@ -162,7 +162,11 @@ void main() {
 
   testWidgets('the prompt was closed: noticed once the app has been back in front for a while', (tester) async {
     Object? result;
-    orPromptClosed(Completer<int>().future, const Duration(seconds: 3)).then((v) => result = v, onError: (Object e) => result = e);
+    orPromptClosed(Completer<int>().future, const Duration(seconds: 3)).then<void>((v) {
+      result = v;
+    }, onError: (Object e) {
+      result = e;
+    });
     await tester.pump(const Duration(minutes: 1));
     expect(result, isNull); // the prompt never took over: keep waiting
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -176,7 +180,9 @@ void main() {
 
     result = null;
     final answer = Completer<int>();
-    orPromptClosed(answer.future, const Duration(seconds: 3)).then((v) => result = v);
+    orPromptClosed(answer.future, const Duration(seconds: 3)).then<void>((v) {
+      result = v;
+    });
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump(const Duration(seconds: 1));
