@@ -55,7 +55,8 @@ logic; this covers what only a device can show. Tick each box per platform.
 - [ ] Biometric unlock on Android (fingerprint). Windows: there is no Windows Hello switch in Settings or on the unlock screen.
 - [ ] Android fingerprint, every unlock: turn it on (it asks once), lock, unlock: asked. Background past auto-lock and come back five times: asked every time, never unlocked silently. Repeat with an SSH session open (the foreground service keeps the app alive).
 - [ ] Android: force-stop the app, open it: asked again.
-- [ ] Android: add a fingerprint in the phone's Settings, open the app: it says fingerprint unlock was reset, the passphrase works, the switch is off in Settings, and sync still works (its token was not touched).
+- [ ] Android: update the app over an older version, open it: asked for the fingerprint, and it unlocks. The switch in Settings is still on.
+- [ ] Android: add a fingerprint in the phone's Settings, open the app: it says fingerprint unlock is off because the fingerprints changed, the passphrase works and is followed by an offer to turn it on again, and sync still works (its token was not touched).
 - [ ] Android 12+: Settings > System > Backup (or a new-phone transfer) carries no SSH Sync data.
 - [ ] Android: try a plain `http://` LAN sync server with the insecure switch on. Note whether Android blocks it.
 - [ ] Android: with "Block screenshots everywhere" off, a screenshot and a screen recording work on every screen, terminal included. Turn it on: both are blocked and the app is blank in recents.

@@ -5,6 +5,9 @@ name: Emulator deep dive
 # server from server/, and a control helper that stands in for Telegram.
 # See tests/emulator/. Screenshots and step reports are the
 # emulator-reports artifact; the job summary lists what passed and failed.
+#
+# The second job installs this version over the one before it, with
+# fingerprint unlock on (tests/emulator/fingerprint_update.py).
 
 on:
   pull_request:
@@ -16,7 +19,7 @@ on:
         description: "Which to run"
         type: choice
         default: main vpn pro
-        options: [main vpn pro, main, vpn, pro]
+        options: [main vpn pro, main, vpn, pro, fingerprint]
 
 concurrency:
   group: emulator-${{ github.ref }}-${{ inputs.suites }}
@@ -32,6 +35,7 @@ env:
 
 jobs:
   deep-dive:
+    if: inputs.suites != 'fingerprint'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -137,3 +141,72 @@ jobs:
           if [ "${{ steps.emu.outcome }}" = success ] || [ "${{ steps.emu2.outcome }}" = success ]; then exit 0; fi
           [ -f "$OUT/summary.md" ] || echo "The emulator run left no summary; see the logs artifact." >> "$GITHUB_STEP_SUMMARY"
           exit 1
+
+  fingerprint-update:
+    if: github.event_name != 'workflow_dispatch' || inputs.suites == 'fingerprint'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      # HEAD^1 is main before this change, for a pull request and for a push.
+      # Started by hand on a branch: main as it is now.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Build the version before and this one
+        run: |
+          mkdir -p "$OUT"
+          before=HEAD^1
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            git fetch --depth 1 origin main
+            before=FETCH_HEAD
+          fi
+          git worktree add ../before "$before"
+          # One key for both, or the second won't install over the first.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/k.jks" -storepass throwaway -keypass throwaway \
+            -alias k -keyalg RSA -keysize 2048 -dname CN=test
+          sign="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          for d in before after; do
+            [ $d = before ] && app=../before/app || app=app
+            (cd $app && flutter pub get && flutter build apk --release --target-platform android-x64)
+            "$sign" sign --ks "$RUNNER_TEMP/k.jks" --ks-pass pass:throwaway --key-pass pass:throwaway \
+              --out "$OUT/$d.apk" $app/build/app/outputs/flutter-apk/app-release.apk
+          done
+
+      # Android 16: the Keystore and the prompt changed between versions.
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: python3 tests/emulator/fingerprint_update.py "$OUT/before.apk" "$OUT/after.apk" "$OUT/fingerprint"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fingerprint-update
+          path: tests/emulator/out/fingerprint/*.png
+          if-no-files-found: warn

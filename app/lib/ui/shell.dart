@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:sshsync_core/sshsync_core.dart';
 
 import '../services.dart';
+import 'dialogs.dart';
 import 'hosts.dart';
 import 'settings.dart';
 import 'sync.dart';
@@ -47,6 +48,11 @@ class _AppShellState extends State<AppShell> {
     }
     // Nothing to go back to: the sessions closed while locked.
     if (app.sessions.sessions.isEmpty && index == 1) index = 0;
+    if (app.biometricLost != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) offerBiometricAgain(context);
+      });
+    }
     final n = app.interruptedSessions;
     if (n > 0) {
       app.interruptedSessions = 0;

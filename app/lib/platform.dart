@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
@@ -74,6 +75,10 @@ class Native {
     } catch (_) {}
   }
 
+  /// Android: deletes the Keystore key behind fingerprint unlock and what it
+  /// sealed, and leaves an empty store ready for a new one (MainActivity).
+  static Future<void> forgetBiometricKey() => _ch.invokeMethod('forgetBiometricKey');
+
   /// Windows: colour the title bar like the app's own theme.
   static Future<void> setDarkTitleBar(bool dark) async {
     if (!Platform.isWindows) return;
@@ -143,7 +148,28 @@ class Native {
   }
 }
 
-enum BioRead { ok, missing, failed }
+/// What came of asking the phone for the vault key behind the fingerprint.
+enum BioRead {
+  /// The finger was accepted and the key is here.
+  ok,
+
+  /// The phone holds no key for this app any more. It cannot come back.
+  missing,
+
+  /// The fingerprints on the phone changed, which ends the key for good.
+  changed,
+
+  /// The prompt was closed, timed out or refused the finger. Nothing changed.
+  cancelled,
+
+  /// Android would not release the key this time. The key is still there:
+  /// for instance the Keystore holds it back until the phone has been locked
+  /// and unlocked once more.
+  failed;
+
+  /// Whether the key is gone for good, so that asking again is no use.
+  bool get lost => this == missing || this == changed;
+}
 
 /// Secrets that must be available before the vault is unlocked, or that
 /// unlock it: kept in the OS keystore (Android Keystore / Windows DPAPI).
@@ -156,10 +182,21 @@ class SecureStore {
   // requireBiometricsPerOperation the plugin keeps the unlocked cipher in
   // memory after the first prompt, so later unlocks (after auto-lock) would
   // read the vault key with no prompt at all. Writing (turning it on) asks
-  // too. The Keystore key is invalidated when a fingerprint is added; the
-  // plugin then drops this namespace's data and reads come back empty.
+  // too. The Keystore key is invalidated when a fingerprint is added.
+  //
+  // resetOnError and migrateOnAlgorithmChange are on by default, and must
+  // stay off here. With them, any "invalid key" answer while the plugin opens
+  // this store in a freshly started app, such as the first start after an
+  // update, makes it delete the key and carry on with an empty store. Android
+  // gives that answer for errors that pass, too ("user not authenticated"
+  // until the phone is next unlocked, on Samsung phones above all), so the
+  // app lost a good key and switched fingerprint unlock off. Only
+  // [readBiometricKey] decides that a key is gone, and only
+  // [clearBiometricKey] deletes it.
   static const _bio = FlutterSecureStorage(
     aOptions: AndroidOptions.biometric(
+      resetOnError: false,
+      migrateOnAlgorithmChange: false,
       enforceBiometrics: true,
       requireBiometricsPerOperation: true,
       biometricType: AndroidBiometricType.strongBiometricOnly,
@@ -200,29 +237,26 @@ class SecureStore {
     }
   }
 
+  /// Seals the vault key behind a new Keystore key; asks for the finger once.
   Future<void> storeBiometricKey(String keyBase64) async {
     if (!Platform.isAndroid) throw UnsupportedError('biometric unlock is Android only');
-    await _bio.write(key: _bioKey, value: keyBase64);
+    // A dead key from before (a fingerprint was added) would refuse this too.
+    await Native.forgetBiometricKey();
+    await orPromptClosed(_bio.write(key: _bioKey, value: keyBase64));
   }
 
-  /// [BioRead.missing] means the prompt was passed but no key is stored any
-  /// more (on Android: a fingerprint was added, which invalidates the key).
-  /// [BioRead.failed] means the prompt was cancelled or failed.
+  /// Asks for the finger and reads the key. Never deletes anything. Never
+  /// completes when the prompt is closed with its Cancel button, since the
+  /// plugin doesn't tell; see [orPromptClosed].
   Future<({BioRead state, String? key})> readBiometricKey() async {
+    if (!Platform.isAndroid) return (state: BioRead.failed, key: null);
     try {
-      if (!Platform.isAndroid) return (state: BioRead.failed, key: null);
       final k = await _bio.read(key: _bioKey);
       return k == null || k.isEmpty
           ? (state: BioRead.missing, key: null)
           : (state: BioRead.ok, key: k);
     } on PlatformException catch (e) {
-      // A fingerprint added while the app was running: the plugin only
-      // clears the dead key on its next start, so recognise it here too.
-      final text = '${e.message} ${e.details}';
-      if (text.contains('KeyPermanentlyInvalidated')) {
-        return (state: BioRead.missing, key: null);
-      }
-      return (state: BioRead.failed, key: null);
+      return (state: bioReadError(e), key: null);
     } catch (_) {
       return (state: BioRead.failed, key: null);
     }
@@ -232,9 +266,63 @@ class SecureStore {
   /// Hello switch (kept in Credential Manager under the same name).
   Future<void> clearBiometricKey() async {
     try {
-      await (Platform.isAndroid ? _bio : _plain).delete(key: _bioKey);
+      if (Platform.isAndroid) {
+        await Native.forgetBiometricKey();
+      } else {
+        await _plain.delete(key: _bioKey);
+      }
     } catch (_) {}
   }
+}
+
+/// The fingerprint prompt was closed without an answer.
+class PromptClosed implements Exception {
+  const PromptClosed();
+}
+
+/// [answer], or [PromptClosed] once the prompt has taken the app's place in
+/// front, and the app has been back there for [patience] with no answer.
+///
+/// For callers that must go on when the prompt is closed with its Cancel
+/// button, which the plugin never tells. It is a guess: the app can also be
+/// back in front with the prompt still over it (opened again from a
+/// notification, say), and a finger accepted after that counts for nothing.
+/// So the unlock screen, which can wait, does without.
+Future<T> orPromptClosed<T>(Future<T> answer, {Duration patience = const Duration(seconds: 3)}) {
+  final done = Completer<T>();
+  Timer? timer;
+  var left = false;
+  final listener = AppLifecycleListener(onStateChange: (state) {
+    timer?.cancel();
+    if (state != AppLifecycleState.resumed) left = true;
+    if (state != AppLifecycleState.resumed || !left) return;
+    timer = Timer(patience, () {
+      if (!done.isCompleted) done.completeError(const PromptClosed());
+    });
+  });
+  answer.then((v) {
+    if (!done.isCompleted) done.complete(v);
+  }, onError: (Object e, StackTrace st) {
+    if (!done.isCompleted) done.completeError(e, st);
+  });
+  return done.future.whenComplete(() {
+    timer?.cancel();
+    listener.dispose();
+  });
+}
+
+/// What an error from the biometric store means. The plugin reports every one
+/// as the same code, with the Java exception and its causes as text; the
+/// class names are Android's own, so a release build has them too.
+BioRead bioReadError(PlatformException e) {
+  final text = '${e.message}\n${e.details}';
+  // Said by Android itself, and only when the key can never be used again.
+  if (text.contains('KeyPermanentlyInvalidated')) return BioRead.changed;
+  // The finger was accepted, but what is stored was not sealed with the key
+  // the phone now holds.
+  if (text.contains('AEADBadTagException')) return BioRead.missing;
+  if (text.contains('Biometric authentication error [')) return BioRead.cancelled;
+  return BioRead.failed;
 }
 
 /// Android foreground service that keeps the process (and so the SSH
