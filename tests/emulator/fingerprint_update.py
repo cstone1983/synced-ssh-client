@@ -181,7 +181,7 @@ def logs(clear: bool = False) -> str:
 
 def start() -> None:
     """Opens the app; again if the launcher took the screen back meanwhile."""
-    for _ in range(3):
+    for _ in range(1 if "mWakefulness=Asleep" in shell("dumpsys power") else 3):
         r = shell(f"am start -W -n {PKG}/dev.sshsync.sshsync.MainActivity")
         time.sleep(1.5)
         if PKG in top():

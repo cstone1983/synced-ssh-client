@@ -285,14 +285,17 @@ class PromptClosed implements Exception {
   const PromptClosed();
 }
 
-/// [answer], or [PromptClosed] once the app has been in front again for
-/// [patience] with no answer. An accepted finger answers well within that.
+/// [answer], or [PromptClosed] once the prompt has taken the app's place in
+/// front, and the app has been back there for [patience] with no answer. An
+/// accepted finger answers well within that.
 Future<T> orPromptClosed<T>(Future<T> answer, Duration patience) {
   final done = Completer<T>();
   Timer? timer;
+  var left = false;
   final listener = AppLifecycleListener(onStateChange: (state) {
     timer?.cancel();
-    if (state != AppLifecycleState.resumed) return;
+    if (state != AppLifecycleState.resumed) left = true;
+    if (state != AppLifecycleState.resumed || !left) return;
     timer = Timer(patience, () {
       if (!done.isCompleted) done.completeError(const PromptClosed());
     });

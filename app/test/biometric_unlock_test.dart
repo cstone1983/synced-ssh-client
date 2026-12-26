@@ -167,8 +167,10 @@ void main() {
     }, onError: (Object e) {
       result = e;
     });
+    // Asked just as the app comes to the front: the prompt is still to open.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump(const Duration(minutes: 1));
-    expect(result, isNull); // the prompt never took over: keep waiting
+    expect(result, isNull);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump(const Duration(minutes: 1));
     expect(result, isNull); // still open
