@@ -447,6 +447,18 @@ def update_over_prompt() -> str:
     return unlock_now("update-over-prompt")
 
 
+def opened_again() -> str:
+    """The app is opened once more, as from a notification, while the prompt
+    shows, and the finger comes late."""
+    kill()
+    start()
+    got, nodes = wait(PROMPT, 30)
+    assert got, labels(nodes)
+    start()
+    time.sleep(6)
+    return unlock_now("opened-again")
+
+
 def reboot() -> str:
     sh("reboot")
     time.sleep(15)
@@ -512,6 +524,7 @@ def main() -> None:
     step("prompt closed with Back", lambda: closed(lambda _: shell("input keyevent KEYCODE_BACK")),
          "passphrase possible; again: " + opened)
     step("wrong finger, then the right one", wrong_finger, opened)
+    step("opened again while the prompt was open", opened_again, opened)
     step("updated while the prompt was open", update_over_prompt, opened)
 
     def behind_lock_screen() -> str:
